@@ -5,7 +5,7 @@ description: Check occupied-file preservation and complete publication after cha
 
 # Check additive publication
 
-An occupied course path keeps its first occupant's kind, identity, and bytes. A successful publication contains the complete requested bytes. Breaking either promise can destroy a student's annotation or accept a truncated course file. [ADR-0003](../../../../docs/adr/0003-a-sync-never-deletes-from-a-destination.md) and [ADR-0016](../../../../docs/adr/0016-occupied-course-files-require-manual-conflict-resolution.md) establish the preservation requirement.
+An occupied course path keeps its first occupant's kind, identity, and bytes. A successful publication contains the complete requested bytes. Breaking either promise can destroy a student's annotation or accept a truncated course file. [ADR-0003](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0003-a-sync-never-deletes-from-a-destination.md) and [ADR-0016](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0016-occupied-course-files-require-manual-conflict-resolution.md) establish the preservation requirement.
 
 ## Run the check
 

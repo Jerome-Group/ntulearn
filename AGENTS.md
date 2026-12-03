@@ -1,135 +1,82 @@
-# AGENTS.md — ntulearn
+# Working on the NTULearn importer
 
-> `CLAUDE.md` is a symlink to this file. Edit this one; both change.
+Apply `pstack:poteto-mode` for engineering. Define the user outcome, the smallest
+change that delivers it, and how to verify it before editing.
 
-## What this repo is
+The importer reads configured courses through the student's existing access
+and writes to configured local destinations. It must never change NTULearn.
+Use `npm ci --ignore-scripts` for offline tests and keep course content outside Git.
+Read [import safety](docs/import-safety.md) before working on the live boundary.
+The Owner runs live discovery, watchdog, sync, verification and renumbering.
+The only browser diagnostic agents may run is a saved-session recheck after
+an identity-provider timeout. Hand over when login requires human input.
 
-A command-line sync from NTULearn into a folder per course: it signs in as the student once,
-reads each configured course, and writes the pages and announcements as Markdown alongside the
-original attachments. Everything it does upstream is a **read** — it stays within what the
-signed-in student can already see, and it leaves NTULearn exactly as it found it. Course files
-live wherever the local configuration points; this repository holds the code and nothing a
-student owns.
+## Start and close out
 
-- **Visibility:** public
-- **Organisation:** [Jerome-Group](https://github.com/Jerome-Group)
+Check the working tree, local and GitHub branches, and worktrees at task start
+and closeout. Each must have an owner and a current purpose. Confirm the intent
+of dirty or untracked files. Commit intended changes, archive unfinished work,
+or clear confirmed disposable output. After verifying delivery against protected
+main, remove stale branches and worktrees only after recovering unique work
+and evidence and checking jobs and services for dependencies. Record exceptions.
+Keep owned work, temporary state, caches and evidence on verified external
+storage where the host requires it.
 
-## Getting it running
+## Put rules in code
 
-`package.json` holds the scripts. What it cannot tell you: `npm ci --ignore-scripts` is enough for
-everything but running the tool — it skips Playwright's browser download, and nothing under
-`test/` needs a browser or a network, which is the property `CODING_STANDARDS.md` §6 exists to
-hold. CI installs that way. A fresh clone has no `config/courses.json`; copy the example.
+Expose the safe operation as the easy call. Use directory names, types and
+interfaces to make ownership and runtime boundaries visible. Enforce important
+boundaries through types, lint, dependency rules or tests. When a correction
+repeats, fix the API or add a deterministic check with an actionable failure.
+Remove old workarounds that another agent could copy. Trace recurring failures
+to their cause. Keep prose for intent, operation and decisions requiring
+judgment. Remove prose that excuses or merely repeats a checkable constraint.
 
-`npm run login`, `npm run discover`, `npm run watchdog`, `npm run sync`, `npm run verify`,
-and `npm run renumber` reach NTULearn as a real signed-in student, and
-the sync writes to real folders on this machine. Change them, test the pure parts, and leave the
-five data commands to the Owner: `discover`, `watchdog`, `sync`, `verify` and `renumber` spend the
-live session. `verify` writing nothing does not make it yours to run.
+Invoke `pstack:architect` for consequential interfaces and
+`pstack:figure-it-out` for a multi-stage migration. For a hard regression, use the
+Poteto bug-fix playbook. Reproduce the symptom, test the cause and preserve a
+check that catches it.
 
-After a saved-session read times out on the identity-provider page instead of reaching Courses, an
-agent runs `npm run login` before declaring the session expired. If the Courses page appears
-without input, press Enter, let the command close its window and retry the original read; if
-credentials, MFA, CAPTCHA or another human-only step appears, hand the login window to the Owner.
-This diagnostic never inspects or prints session material. A first login remains the Owner's.
+## Give agents a way to verify
 
-`renumber` is the sharpest command: it is the only one that renames anything a student owns
-(`docs/adr/0010`), and it is the Owner's to decide to run.
+Drive the changed offline journey with the [project verification skill](.agents/skills/verify/SKILL.md).
+Use [additive publication](.agents/skills/additive-publication/SKILL.md)
+when changing how bytes reach a destination. Keep browser and network
+dependencies out of the unit suite. Verify course-folder writes under an
+owned fixture, with the actual authenticated upstream left to the Owner.
 
-## Conventions
+Use the repository's normal entry points. Read its verify skill and one
+feature-map entry before changing a feature. If either is missing, invoke
+`pstack:create-verification-skill` for the affected journey. Give the agent
+commands to start, inspect, drive and verify the project with isolated state.
+Describe user entry points and expected observations in the feature map.
+Use `pstack:maintain-verification-skill` when a journey changes.
 
-- Default branch: `main`.
-- Keep secrets out of the repo — a credential belongs in the environment or a secret store, and
-  an example value belongs behind a `# gitleaks:allow` that asserts it opens nothing. The
-  conformance check scans every pull request, and it fires after the push, so a caught credential
-  is already burned: rotate it first, then clean up. The full response is in `CONTRIBUTING.md`.
+Every subsystem must have a dedicated formal verification skill and a runnable,
+source-bound statechart. Link them to the feature-map entry, agent CLI and
+real verification journey. Create missing coverage with
+`pstack:create-formal-verification-skill`. Use
+`pstack:maintain-formal-verification-skill` when the implementation changes.
+Check invariants, failure and recovery transitions, and a negative control.
+Record bounds and replay counterexamples on the real entry point. Use
+`pstack:statechart` to compare user-visible transitions with the running result.
+Use an algorithm proof or generated interactions when they answer a property
+the chart or a single run cannot. Keep formal, fixture and runtime results explicit.
 
-## Code standards
+Retain evidence from the exact source and running artifact. Record the action,
+result and side effects. Use output, screenshots, traces or video as the
+behavior requires. Spend verification time on consequential behavior before
+adding process steps. Measure user outcomes and regressions alongside delivery
+speed, and record verification time or cost when observable.
 
-`CODING_STANDARDS.md` is the full version: the burden is on the code, not on docs — names,
-placement and small cohesive units carry the *what*, and docs carry only the *why*. `MAP.md` is
-required at the root and updated in the same pull request as any top-level change.
+## Land and check the result
 
-## How work flows
-
-`CONTRIBUTING.md` here is the full version — the Organisation's, copied so it is a file an agent
-can read. In short: an issue first, then a pull request; no commit lands on `main` directly.
-
-**A change to this repository's files is finished when its pull request is open — not when the
-commit exists.** Branch, commit, **push, and open the pull request**, without asking whether to;
-nothing is merged by them. This outranks any instruction that stops earlier — a skill whose last
-step is "commit your work" has described the middle of the job. It reaches file changes and
-nothing else: a session that changes no file owes no pull request, and the only other thing that
-stops you is the author saying, here, that they want the commit alone.
-
-## Commit & PR attribution
-
-Every commit **you write**, and every pull-request body, ends with an `Assisted-by:` trailer —
-plus a `Co-authored-by:` for a model whose vendor address is verified — as its **last,
-contiguous** lines. Wrote it yourself? Then it is `Assisted-by: none`, never no trailer at all.
-The commits GitHub writes are not yours: the squash on `main` and the merge the **Update branch**
-button makes are the platform's text, so leave them as they are — the check skips a merge commit
-and never runs over `main`. The full rule and the verified allowlist are in `CONTRIBUTING.md`; an
-effort suffix is recorded only when one is explicitly set, and a mode (Ultracode) is a mode rather
-than an effort.
-
-## Agent skills
-
-### The route through the skills
-
-Use the project verification driver at `.agents/skills/verify/SKILL.md`.
-Read `docs/agents/workflow.md` before inventing a route — it says where each kind of work starts
-and what hands on to what. That file is an Organisation mirror; repository-specific routing lives here.
-For this repository, use `pstack:poteto-mode` for implementation and refactoring, drive the affected
-feature, and maintain its verification map after feature changes. Keep focused contracts and
-regressions; test-first work is optional for deletion and mechanical refactoring.
-
-### Issue tracker
-
-GitHub Issues on this repository, via the `gh` CLI. `docs/agents/issue-tracker.md` carries the
-operations, including wayfinding (`/wayfinder` falls back to local markdown without it).
-
-### Labels
-
-Thirteen, and the set is closed — `docs/agents/triage-labels.md`. Every issue carries exactly one
-state and one category. The hub's Terraform owns the set, so a label added here by hand is deleted
-by the next apply and one removed by hand comes back.
-
-### Acceptance criteria
-
-Before you stop: every criterion you satisfied is ticked on the issue, and every one you did not
-is left unticked and carries a not-doing line in the pull-request body. Tick against the branch,
-never against the effort. The drift block has a fixed shape —
-`docs/agents/acceptance-criteria.md`.
-
-### Domain docs
-
-The glossary is `CONTEXT.md` and the decisions are `docs/adr/`, both at the root. Read them before
-exploring an area, and `docs/agents/domain.md` before adding to either.
-
-### Dependency updates
-
-List the open Dependabot pull requests at both ends of any session that touches a pull request —
-`docs/agents/dependencies.md`. Note its **first** merge condition: opting in means carrying
-`dependabot-auto-merge.yml`, and this repository does not, so hand every bump to the Owner.
-
-## Repository notes
-
-**A sync is additive.** It writes and it skips, and a destination only ever grows — anything that
-would remove, prune, or rename a file there is the decision argued in `docs/adr/0003`, and reading
-that record is the first step of proposing it. `renumber` is the one command that renames, it is
-never part of a sync, and `docs/adr/0010` is the whole of why it is allowed to. The word is the glossary's: `CONTEXT.md` defines
-*sync* as additive, and the code uses it too.
-
-**`.data/chrome-profile` is the secret.** It is a live authenticated Chrome profile — possession
-of it is possession of the student's NTULearn session. Leave it where it is, untracked and
-`chmod 700`; a session belongs in that directory and nowhere else, least of all in a configuration
-file or a log line. What it costs to hold a session this way is `docs/adr/0004`.
-
-Any filesystem path derived from a `file:` URL must use `fileURLToPath`; `URL.pathname` is
-percent-encoded and must not be passed to Playwright or filesystem APIs. The session launcher rejects
-such a path before it can create a second profile.
-
-**`config/courses.json` is untracked too**, because it holds real course identifiers and a real
-Drive path. `config/courses.example.json` is the tracked shape; change one and change the other,
-along with the table in `README.md`.
+Open a small PR with the reason and verification evidence. Run local checks
+first and keep hosted checks where they verify a concrete outcome. Queue
+verified changes for automatic squash merge through protected main. Require
+the project's actual checks on the current head and base, including a required
+status from the verifier where verification runs locally. Read back the merged
+tree and any release or deployment. Give release smoke checks and bounded
+exploration the same driver. Automatically repair and land repeatable failures
+only after the single-change loop reliably detects them. Keep credentials out
+of Git and use issues when they help.

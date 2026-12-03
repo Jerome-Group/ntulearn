@@ -41,27 +41,15 @@ export async function checkContracts(
       { routes: paths.size, missing },
     ),
   );
-  const claude = await inspect(join(root, "CLAUDE.md")).catch(() => null);
+  const agents = await inspect(join(root, "AGENTS.md")).catch(() => null);
+  const hasInstructions = agents?.isFile();
   checks.push(
     observation(
       "agent-instructions",
-      claude?.isSymbolicLink() ? "passed" : "failed",
-      "AGENT_SYMLINK",
-      "CLAUDE.md must remain a symlink.",
-      claude?.isSymbolicLink() ? null : "Restore the tracked symlink to AGENTS.md.",
-    ),
-  );
-  const map = await exists(join(root, "MAP.md")).then(
-    () => true,
-    () => false,
-  );
-  checks.push(
-    observation(
-      "map",
-      map ? "passed" : "failed",
-      "MAP_PRESENT",
-      "MAP.md must exist.",
-      map ? null : "Restore the root orientation map.",
+      hasInstructions ? "passed" : "failed",
+      "AGENT_INSTRUCTIONS",
+      "AGENTS.md must be a regular file.",
+      hasInstructions ? null : "Restore the tracked AGENTS.md file.",
     ),
   );
   return checks;
