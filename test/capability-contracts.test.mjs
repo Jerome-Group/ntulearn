@@ -10,9 +10,9 @@ test("structural checks detect catalog drift and missing routes without suppress
     exists: async () => {
       throw new Error("fixture absent");
     },
-    inspect: async () => ({ isSymbolicLink: () => false }),
+    inspect: async () => ({ isFile: () => false }),
   });
-  assert.equal(checks.length, 4);
+  assert.equal(checks.length, 3);
   assert.ok(checks.every((check) => check.status === "failed"));
   assert.ok(checks.every((check) => check.action));
   assert.ok((await checkContracts(ROOT)).every((check) => check.status === "passed"));

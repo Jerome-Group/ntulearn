@@ -192,10 +192,11 @@ async function observe(record, [args, kind, exit, code]) {
         code,
       );
     if (args[0] === "check" && exit === 0) {
-      assert(
-        value.evidence.selection === "contracts" &&
-          value.checks.filter((entry) => entry.status === "passed").length >= 4,
-        "actual repository contracts passed",
+      assert.equal(value.evidence.selection, "contracts");
+      assert.deepEqual(
+        value.checks.filter((entry) => entry.status === "passed").map(({ id }) => id),
+        ["command-index", "feature-routes", "agent-instructions"],
+        "repository contracts",
       );
       assert.deepEqual(
         value.checks

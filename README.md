@@ -4,13 +4,13 @@ Signs in to NTULearn once and keeps a copy of your courses on disk: pages and an
 Markdown, attachments as the files they already are. Authentication and sync state stay in this
 repository; course files go to whichever folder you point each course at.
 
-MIT licensed and public — `docs/adr/0002`.
+MIT licensed and public.
 
 ## Status
 
 In use. Course pages, announcements and attachments sync today. Audio and video supplied as
 ordinary course attachments are copied unchanged. Lecture Media Gallery capture and all transcript
-processing are retired. External players remain links. See [ADR-0028](docs/adr/0028-retire-gallery-and-transcript-processing.md).
+processing are retired. External players remain links. See [retire gallery and transcript processing](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0028-retire-gallery-and-transcript-processing.md).
 
 Personal assessment due dates and validated same-course links become online-only cards with a
 link to the course outline. Questions, attempts, answers, grades, submissions, and discussion posts
@@ -131,14 +131,14 @@ A search retains at most 20 passages per document and 200 overall, while countin
 Every matching item stays listed when the passage budget runs out. Open readers search their own
 document independently of that budget and the course filter. Results show at most 25 items per page;
 two readers show at most two whole documents and one current highlight each. See
-[ADR-0032](docs/adr/0032-study-workspaces-preserve-bounded-source-context.md).
+[study workspaces preserve bounded source context](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0032-study-workspaces-preserve-bounded-source-context.md).
 
 Hidden paths, the root `Source editions` provenance tree, operational files, temporary publications,
 nested symlinks, and special files are excluded and counted. A configured destination alias is allowed.
 A destination overlapping the configured profile or state runtime directory is refused before scanning,
 including physical aliases and ancestor overlap. Handles refuse leaf symlinks and special files and
 detect observed identity or content changes. Portable Node cannot provide an atomic snapshot against
-hostile concurrent ancestor replacements. See [ADR-0030](docs/adr/0030-the-offline-library-is-a-bounded-local-observation.md).
+hostile concurrent ancestor replacements. See [the offline library is a bounded local observation](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0030-the-offline-library-is-a-bounded-local-observation.md).
 
 ### Use NTULearn
 
@@ -235,10 +235,12 @@ folder are never touched.
 site and a tutorial site are separate courses to NTULearn and each needs its own entry. Give the
 main site `NTULearn` and each other site a sibling beside it, `NTULearn_Tutorial` and so on. Two
 entries pointing at one folder, or at a folder inside another's, is refused at startup: they would
-interleave their numbered trees, and a sync never deletes (`docs/adr/0003`), so untangling them
+interleave their numbered trees, and a sync never deletes ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0003-a-sync-never-deletes-from-a-destination.md)), so untangling them
 afterwards is hand work.
 
 ## What a sync does
+
+See [import safety](docs/import-safety.md) before changing a live destination.
 
 Incremental and **additive**: unchanged downloads are skipped, and nothing is ever deleted, so a
 run that sees less than the last one leaves the earlier files where they are. Occupied course files
@@ -249,9 +251,9 @@ attachments, content-item pages and announcements receive immutable identity/dig
 the original. Page and announcement Markdown editions link retained originals when known; attachment
 provenance records the association. Existing legacy files and user edits remain intact. Edited current editions or
 occupied different suffixes remain conflicts; compare them with NTULearn before retrying.
-[ADR-0019](docs/adr/0019-source-editions-add-distinct-identities-and-announcement-revisions.md) and
-[ADR-0027](docs/adr/0027-source-revisions-preserve-occupied-originals.md) narrow
-[ADR-0016](docs/adr/0016-occupied-course-files-require-manual-conflict-resolution.md).
+[source editions add distinct identities and announcement revisions](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0019-source-editions-add-distinct-identities-and-announcement-revisions.md) and
+[source revisions preserve occupied originals](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0027-source-revisions-preserve-occupied-originals.md) narrow
+[occupied course files require manual conflict resolution](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0016-occupied-course-files-require-manual-conflict-resolution.md).
 
 Positive identity/path/SHA-256 evidence preserves recorded placements through reorder, later siblings
 and removed siblings. Exclusive checksum-named records under `Source editions/<identity>/` keep that
@@ -286,12 +288,12 @@ leave the destination holding two of each, for good. The run counts those files 
 compares the bytes before leaving anything in place, so a file whose contents differ is written at
 today's number beside the older one and nothing is ever written over. A folder works the same way
 and is where its children go, so a course that reorders keeps growing in the folder it already has
-rather than starting a second one beside it; `docs/adr/0009` argues it, and `ls` keeps showing the
+rather than starting a second one beside it; [the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0009-a-sync-writes-to-where-a-file-already-is.md) argues it, and `ls` keeps showing the
 order the files arrived in.
 
 A `Last synced.md` beside the overview records when the sync last ran for a person reading the
 folder. A run over a course with nothing new writes no course document; the stamp still moves so
-the attempt remains visible. `docs/adr/0008` argues both halves.
+the attempt remains visible. [the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0008-when-the-run-happened-is-its-own-file.md) argues both halves.
 
 `Sync status.json` is the machine-readable receipt for that destination. A sync publishes
 `running` before it reads the course, then `complete`, `partial`, or `failed`; an interrupted process
@@ -309,12 +311,12 @@ Academic OS reads the receipt through its separate `imports status` command. Dep
 repository remains independent: an older destination simply has no receipt until its next sync, and
 an older Academic OS ignores the importer-owned file. The shared v1 interface and rollout boundary
 live in [Academic OS's import-status contract](https://github.com/Jerome-Group/academic-os/blob/main/docs/import-status-contract.md);
-`docs/adr/0015` records this repository's producer decision.
+[the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0015-each-destination-publishes-an-import-status-receipt.md) records this repository's producer decision.
 
 An item a sync cannot copy — a quiz, a test, a submission point, anything holding no text, no link
 and no attachment — still gets a Markdown file at its own numbered place, naming it and saying
 there was nothing to bring across. The numbering stays continuous, and the copy never leaves out
-something the course tells you to do; `docs/adr/0006` argues it.
+something the course tells you to do; [the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0006-an-uncopied-item-is-written-down.md) argues it.
 
 A download that fails says where it was and where it would have gone, so the file can be found in
 NTULearn without walking the course by hand:
@@ -356,7 +358,7 @@ A sync says what that run did. `npm run verify -- all` says what the destination
 each configured course in NTULearn, works out the path of every file a sync would write there — the
 attachments and the Markdown documents both — and reports which of those paths hold a file. It
 downloads nothing and writes nothing on either side, and it exits `1` when anything is absent —
-`docs/adr/0005`.
+[the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0005-verify-is-a-read-of-both-sides-and-its-own-command.md).
 
 ```json
 {
@@ -414,14 +416,14 @@ The gaps it names are fixed by running the sync again; it never repairs anything
 
 A file's name carries its item's position in the course, so one item inserted upstream moves every
 later name by one — and nothing on disk moves with it, because a sync never renames
-(`docs/adr/0003`). Those files are on disk under the number they were written with, so `verify`
+([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0003-a-sync-never-deletes-from-a-destination.md)). Those files are on disk under the number they were written with, so `verify`
 counts them **present** and names them under `renumbered`, with `path` where a sync would write the
 file today and `onDisk` where it actually is. Reporting them as missing would be a red that is
 almost all noise.
 
 What it does not do is repair the numbering, so `ls` shows the course in the order it had when each
 file was written. A sync does not repair it either — it leaves those files where they are, so a
-reordered course stops duplicating itself and stays in the order it arrived in (`docs/adr/0009`).
+reordered course stops duplicating itself and stays in the order it arrived in ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0009-a-sync-writes-to-where-a-file-already-is.md)).
 This list is what makes that drift legible, and `npm run renumber` is what answers it.
 
 Two limits. It will not answer at all where two items in the same folder share a title: the name
@@ -434,7 +436,7 @@ nothing but the bytes separates them, and `verify` never opens a file — so it 
 `npm run renumber -- <course|all>` renames what the destination already holds so its numbers carry
 the order NTULearn gives the course today. It is deliberately its own command: a rename is a delete
 and a create to Google Drive and to anything holding a path to the file, which is not something to
-do in a run nobody is watching. A sync never renames and never will — `docs/adr/0010` argues both
+do in a run nobody is watching. A sync never renames and never will — [the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0010-renumbering-is-its-own-command-and-renames-only-what-it-can-prove.md) argues both
 halves.
 
 It selects the current source revision before proving permission to move it. Attachments require a
@@ -442,7 +444,7 @@ State digest and compatible source identity. Their held bytes must match that di
 provenance, when present, must agree too. Losing State still prevents attachment renumbering.
 Ordinary Markdown documents require the text the walk is holding. A positively recorded current
 page instead requires its rendered-source revision and the complete accepted digest, including its immutable edition footer. That footer can retain an old
-link after an earlier parent rename; sync preserves its accepted bytes. [ADR-0029](docs/adr/0029-current-page-renumber-proof.md)
+link after an earlier parent rename; sync preserves its accepted bytes. [current page renumber proof](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0029-current-page-renumber-proof.md)
 records this narrow proof change. A file already annotated when permission is checked stays at
 its held leaf name and appears under `kept` with the reason.
 Files keep their inode and change only their numeric prefix inside their actual parent. Public
@@ -464,7 +466,7 @@ and restore only to an empty name. Remove the claim only after verifying recover
 A retained or malformed claim stops new course moves before planning. Discovery is read-only and
 bounded to 10,000 entries, 64 directory levels, 128 claims, and 4 KiB per intent; incomplete
 inspection also refuses new work. Renumber never silently replays or deletes recovery data.
-[ADR-0031](docs/adr/0031-renumber-claims-preserve-concurrent-edits.md) records the concurrency and
+[renumber claims preserve concurrent edits](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0031-renumber-claims-preserve-concurrent-edits.md) records the concurrency and
 process-interruption scope. Power-loss durability and hostile ancestor replacement are unproved.
 
 ```json
@@ -517,7 +519,7 @@ narrowly as that says. The report carries a `notCovered` list saying so on every
 
 It is also relative to one reading of the course, and that reading is named: the **walk** down
 NTULearn's content-item tree, which is what a sync takes as its input and what `verify` counts
-against (`docs/adr/0011`). Three other readings were tried and refused, so what follows is what the
+against ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0011-the-walk-is-the-authority-and-a-second-reading-is-a-finding.md)). Three other readings were tried and refused, so what follows is what the
 walk does not cover rather than what nobody has got round to yet.
 
 - **A content item the walk did not return** is in neither number: nothing expects what nothing
@@ -537,17 +539,17 @@ walk does not cover rather than what nobody has got round to yet.
 - **External tools** — anything reached through LTI — are recorded as a link, on the same terms.
 - **Presence is not content.** `verify` asks the filesystem whether a file is at the path and
   nothing more, so a truncated, corrupt or since-replaced file counts as present
-  (`docs/adr/0005`).
+  ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0005-verify-is-a-read-of-both-sides-and-its-own-command.md)).
 - **An embed this tool does not recognise** is one a sync never downloads and `verify` never
   expects, so both are silent about it together. What that has actually been measured to be is a
   video player's own output — the streams, thumbnails and caption tracks a Kaltura or YouTube
   player writes into the page after it starts — which is on the far side of the recorded-lecture
-  limit above rather than a separate one (`docs/adr/0011`). What a page *carries* is not silent
+  limit above rather than a separate one ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0011-the-walk-is-the-authority-and-a-second-reading-is-a-finding.md)). What a page *carries* is not silent
   any more: an embedded `<iframe>`, `<object>` or `<embed>` leaves a `> **Not copied**` line where
   it sat, naming what was there. It is not counted, and it is said.
 - **What the destination holds beyond the course is never looked at.** `verify` reads only at the
   paths NTULearn named, so a file kept for an item NTULearn has stopped returning is correct rather
-  than reported — a destination only ever grows (`docs/adr/0003`). It reads a folder's listing for
+  than reported — a destination only ever grows ([the original decision](https://github.com/Jerome-Group/ntulearn/blob/f9e0c722fb34b4cc5a7a21eb2b9cafbb9165ce13/docs/adr/0003-a-sync-never-deletes-from-a-destination.md)). It reads a folder's listing for
   one question only, and about a name NTULearn did give it: whether the file is there under a
   number that has since moved.
 
