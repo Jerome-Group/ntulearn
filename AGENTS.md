@@ -108,7 +108,9 @@ The Owner runs live discovery, watchdog, sync, verification, and renumbering.
 Agents may recheck a saved session after an identity-provider timeout. Hand
 over when sign-in requires input. Keep the authenticated browser profile and
 private course configuration out of verification fixtures. Keep browser and
-network dependencies out of the unit suite.
+network dependencies out of the unit suite. Install offline test dependencies
+with `npm ci --ignore-scripts`. Keep course content outside Git. Exercise
+course-folder writes only in a synthetic destination you own.
 
 Use [the verification driver](.agents/skills/verify/SKILL.md) and
 `bin/ntulearn-agent features` for offline journeys. Use the

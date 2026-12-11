@@ -32,7 +32,12 @@ and important flow charts. To prove a clean candidate, run
 TLC tool in the additive publication skill. For adoption, supply
 `--template-tree TREE` using the independently reviewed local Git tree. Use
 a fresh external output directory and external temporary paths. Review the
-exact report and logs before explicitly squashing on the protected base.
+exact report and logs with
+`bin/ntulearn-agent land --pr NUMBER --proof ABS/report.json`. Supply the same
+reviewed `--template-tree TREE` for first adoption. Add `--apply` for the
+explicit squash after review. The command verifies the retained report,
+runs the protected-byte guard, and checks the required hosted contexts on
+the current PR. It does not rerun the suite.
 
 Use `node .agents/skills/verify/scripts/drive.mjs` followed by one journey:
 
@@ -50,7 +55,6 @@ The last three prove the configuration boundary only. Report full journeys as `v
 Run the repository's existing checks once when relevant: `npm run check -- --evidence .scratch/check-evidence-unique`. Replace `unique` with a fresh suffix. This preserves original failing invocation details; use them rather than adding another check framework. `check:syntax`, `check:contracts`, `test`, `lint`, and `format:check` are indexed alternatives. `format` writes repository files; reserve it for deliberate formatting work.
 
 CI runs the existing checks, then all six helper journeys. Failures print bounded check captures and synthetic journey evidence in the job log. Its green gate proves offline behavior and configuration refusals; full Owner journeys retain their prerequisites.
-Organisation conformance separately checks mirrored guidance and top-level MAP coverage.
 
 ## Evidence
 

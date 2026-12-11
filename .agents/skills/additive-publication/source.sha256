@@ -1,4 +1,4 @@
-7618fc2c64030504950de61ea8971f5e4a1b5f755fbcf14f5dda46249fa7daeb  .agents/skills/verify/scripts/flow-proof.mjs
+f941c8a0def24596a1f992dc4a2e766f574d71a946e09f7d1374da988a2846c3  .agents/skills/verify/scripts/flow-proof.mjs
 83d1559946ace177aa4cdb247f12357ccd73497335db18308dbd92ae6e378dd5  src/atomic.mjs
 d198324a2a467599c5b00f5c914492b3f4d54701ef0287f5641aebb7e525afcb  src/sync/files.mjs
 5022ac2bccddae2d4486928f80321dad6d16060ffc4b8432428e0bd4b40542ad  src/sync/course.mjs
@@ -6,3 +6,6 @@ e5ef0beee33483c7d986ec2cab8967ca8399b5e5a2455987e5ca2ce569fd6ca8  src/sync/verif
 af1b2f6642e87e93e3dc4e01e1a85c6ecde6a53ed827b0179c13828ddf016ad6  src/sync/renumber.mjs
 8d3f6df0cc7bba167b7ee6007217caeb95857292143119383026f7109d007138  src/sync/renumber-files.mjs
 5cf53a2b9702b06ccc856389ca5518ef0b2f99925c010a6b39f74fdd9aead200  test/renumber-files.test.mjs
+7ed132c62eea7fb07e01b7eb1b789129f514ccdf17646e3ff4868464629fdbde  .agents/skills/additive-publication/controls.json
+f706976c69d8fba5258b4eff38d4db8fde98b0327234893408871a136b9a4a1b  .agents/skills/additive-publication/publication.mmd
+cbce23d879dff9a488163f6853e28dea491833c24b6b824e7fd8e9c8e7b135fd  .agents/skills/additive-publication/renumber.mmd

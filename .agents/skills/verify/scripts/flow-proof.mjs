@@ -50,15 +50,27 @@ function edges(paths) {
 async function chart(flow, paths) {
   const file = profile.subsystems[owner].formal.charts[flow];
   const original = await readFile(join(root, file), "utf8");
-  const actual = (source) =>
-    [...source.matchAll(/^\s+(\w+) --> (\w+)/gm)]
-      .map((match) => `${match[1]} -> ${match[2]}`)
+  const actual = (source) => {
+    const [header, ...lines] = source.trim().split("\n");
+    assert.equal(header, "stateDiagram-v2", `Chart drift: ${flow}`);
+    return lines
+      .filter((line) => line.trim())
+      .map((line) => {
+        const match = /^\s*(\w+) --> (\w+)\s*$/.exec(line);
+        assert(match, `Chart drift: ${flow}: unexpected syntax ${line}`);
+        return `${match[1]} -> ${match[2]}`;
+      })
       .sort();
+  };
   const expected = edges(paths);
   const agreement = (source) => assert.deepEqual(actual(source), expected, `Chart drift: ${flow}`);
   agreement(original);
   assert.throws(() => agreement(original.replace(/^\s+\w+ --> \w+[^\n]*\n/m, "")), /Chart drift/);
   assert.throws(() => agreement(original + "    Ready --> Unsupported\n"), /Chart drift/);
+  assert.throws(() => agreement(original + "Ready --> Unsupported\n"), /Chart drift/);
+  assert.throws(() => agreement(original + "    Ready --> [*]\n"), /Chart drift/);
+  console.log(`CONTROL omitted-chart-edge-${flow}`);
+  console.log(`CONTROL unsupported-chart-edge-${flow}`);
   console.log(
     JSON.stringify({
       flow,
@@ -253,6 +265,10 @@ async function proveCustody() {
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   assert.equal(result.status, 0);
+  assert.match(result.stdout, /model-replace: FirstOccupantPreserved/);
+  assert.match(result.stdout, /model-truncate: SuccessfulBytesComplete/);
+  console.log("CONTROL replacement-claim");
+  console.log("CONTROL truncation-stage");
 }
 
 const mutations = {
@@ -328,6 +344,7 @@ async function proveMutation() {
   assert.equal(broken.status, 1, broken.stdout + broken.stderr);
   assert.match(broken.stdout, new RegExp(`not ok [0-9]+ - ${control.witness}`));
   assert.match(broken.stdout, /AssertionError|ERR_ASSERTION/);
+  console.log(`CONTROL ${control.name}`);
   console.log(
     JSON.stringify({ control: control.name, witness: control.witness, exit: broken.status }),
   );
