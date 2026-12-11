@@ -29,6 +29,17 @@ node .agents/skills/additive-publication/scripts/check.mjs --self-test
 
 Require both named model counterexamples and both predicted source byte mismatches. The replacement mutant makes B replace A's complete body. Its mirrored filesystem import adds the `rename` binding when absent; the retained import diff records it. Pristine and truncation mirrors keep their original bindings. The truncation mutant returns `true` after publishing A's body without its final newline. Import errors, timeouts, and generic failures do not count. The command removes scratch source mirrors and finishes with pristine model and native reruns. Production files remain intact.
 
+## Schema journey
+
+Run `node .agents/skills/verify/scripts/flow-proof.mjs custody` for the schema
+suite. It runs the existing TLC and both native publication controls. It also
+checks the [publication](publication.mmd) and [renumber](renumber.mmd) chart
+edges against one-file decisions with synthetic destinations, and verifies that
+admitting unproved renumber bytes fails the existing capture witness. The
+renumber chart covers successful file movement, an occupied target and
+recovery of unproved captured bytes. The publication TLC bounds below apply
+to additive writes. They do not extend to renumber.
+
 ## Review source correspondence
 
 The confirmed source commit is `c9bb2a4d7c7e7ce85a498943b819b7780f441d8e`. [coverage.json](coverage.json) records that commit and fingerprints the covered functions and imports. Whole-file hashes are evidence, not coverage claims. Changes to unrelated functions in `files.mjs` do not establish publication coverage. Removing the retired renumber movers changed only an unused import; the covered publication functions remain byte-identical. Renumber claim/recovery operations remain outside this model.

@@ -1,0 +1,9 @@
+stateDiagram-v2
+    Scheduled --> Refused
+    Scheduled --> Running
+    Running --> Settled
+    Settled --> Retry
+    Retry --> Running
+    Settled --> Published
+    Settled --> Verifying
+    Verifying --> Settled

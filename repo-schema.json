@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "profile": "formal",
+  "proof_version": 1,
+  "capabilities": {
+    "cli": "bin/ntulearn-agent",
+    "feature_map": ".agents/skills/verify/features/README.md",
+    "verify_skill": ".agents/skills/verify/SKILL.md"
+  },
+  "subsystems": {
+    "cli-and-checks": {
+      "journey": ".agents/skills/verify/features/cli-checks.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "cli"],
+      "formal": {
+        "skill": ".agents/skills/schema-admission/SKILL.md",
+        "bindings": ".agents/skills/schema-admission/source.sha256",
+        "suite": ".agents/skills/verify/scripts/schema-proof.py",
+        "command": ["python3", "-B", ".agents/skills/verify/scripts/schema-proof.py"],
+        "controls": [".agents/skills/schema-admission/controls.json"]
+      }
+    },
+    "local-health-status": {
+      "journey": ".agents/skills/verify/features/local-health-status.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "local"],
+      "formal": {
+        "skill": ".agents/skills/local-observations/SKILL.md",
+        "bindings": ".agents/skills/local-observations/source.sha256",
+        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
+        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "local-health-status"],
+        "controls": [".agents/skills/local-observations/controls.json"]
+      }
+    },
+    "offline-library": {
+      "journey": ".agents/skills/verify/features/offline-library.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "library"],
+      "formal": {
+        "skill": ".agents/skills/local-library/SKILL.md",
+        "bindings": ".agents/skills/local-library/source.sha256",
+        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
+        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "offline-library"],
+        "controls": [".agents/skills/local-library/controls.json"],
+        "charts": {
+          "library": ".agents/skills/local-library/library.mmd"
+        },
+        "chart": ".agents/skills/local-library/library.mmd"
+      }
+    },
+    "session-discovery": {
+      "journey": ".agents/skills/verify/features/session-discovery.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "session"],
+      "formal": {
+        "skill": ".agents/skills/session-acquisition/SKILL.md",
+        "bindings": ".agents/skills/session-acquisition/source.sha256",
+        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
+        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "session-discovery"],
+        "controls": [".agents/skills/session-acquisition/controls.json"],
+        "charts": {
+          "session": ".agents/skills/session-acquisition/session.mmd"
+        },
+        "chart": ".agents/skills/session-acquisition/session.mmd"
+      }
+    },
+    "custody": {
+      "journey": ".agents/skills/verify/features/copy-audit-renumber.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "copy"],
+      "formal": {
+        "skill": ".agents/skills/additive-publication/SKILL.md",
+        "bindings": ".agents/skills/additive-publication/source.sha256",
+        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
+        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "custody"],
+        "controls": [".agents/skills/additive-publication/controls.json"],
+        "charts": {
+          "publication": ".agents/skills/additive-publication/publication.mmd",
+          "renumber": ".agents/skills/additive-publication/renumber.mmd"
+        },
+        "chart": ".agents/skills/additive-publication/publication.mmd"
+      }
+    },
+    "watchdog": {
+      "journey": ".agents/skills/verify/features/watchdog.md",
+      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "watchdog"],
+      "formal": {
+        "skill": ".agents/skills/watchdog-ownership/SKILL.md",
+        "bindings": ".agents/skills/watchdog-ownership/source.sha256",
+        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
+        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "watchdog"],
+        "controls": [".agents/skills/watchdog-ownership/controls.json"],
+        "charts": {
+          "watchdog": ".agents/skills/watchdog-ownership/watchdog.mmd"
+        },
+        "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"
+      }
+    }
+  }
+}
