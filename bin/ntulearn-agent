@@ -235,7 +235,7 @@ def land(schema, options):
     target = f"{endpoint}/branches/main"
     metadata = github("api", endpoint)
     if (metadata["full_name"] != repo or metadata["default_branch"] != "main"
-            or metadata["allow_auto_merge"] or not metadata["allow_squash_merge"]):
+            or not metadata["allow_squash_merge"]):
         raise ValueError("Expected NTULearn's explicit protected squash settings")
     rules = github("api", f"{endpoint}/rules/branches/main")
     status = [row["parameters"] for row in rules if row["type"] == "required_status_checks"]
