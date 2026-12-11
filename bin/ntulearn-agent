@@ -119,6 +119,10 @@ def reviewed_guard(base, head, template_tree):
     return ("python3", "-I", "-B", "-", "--base", base, "--head", head, *approved), guard, source, entry.split()[2]
 
 
+def control_names(content):
+    return sorted(re.findall(r"^CONTROL ([a-z][a-z-]+)$", content.decode(errors="replace"), re.M))
+
+
 def verify(schema, base, out, template_tree):
     if not re.fullmatch("[0-9a-f]{40}", base):
         raise ValueError("Pass the full protected base SHA")
@@ -144,7 +148,7 @@ def verify(schema, base, out, template_tree):
                "seconds": round(time.monotonic() - began, 3), "log": log.name,
                "sha256": hashlib.sha256(content).hexdigest()}
         if controls is not None:
-            observed = sorted(re.findall(r"^CONTROL ([a-z][a-z-]+)$", content.decode(errors="replace"), re.M))
+            observed = control_names(content)
             row["expected_controls"] = controls
             row["observed_controls"] = observed
             row["passed"] = row["passed"] and controls == observed
@@ -198,11 +202,14 @@ def admit(schema, proof, template_tree):
         name = row["name"]
         log = proof.parent / f"{name}.log"
         if (row.get("passed") is not True or type(row["exit"]) is not int or row["exit"] != 0
-                or row["log"] != log.name or log.is_symlink() or not log.is_file()
-                or row["sha256"] != hashlib.sha256(log.read_bytes()).hexdigest()):
+                or row["log"] != log.name or log.is_symlink() or not log.is_file()):
+            raise ValueError(f"Invalid result or log digest: {name}")
+        content = log.read_bytes()
+        if row["sha256"] != hashlib.sha256(content).hexdigest():
             raise ValueError(f"Invalid result or log digest: {name}")
         controls = expected[name]
-        if controls is not None and (controls != row["expected_controls"] or controls != row["observed_controls"]):
+        if controls is not None and (controls != row["expected_controls"] or controls != row["observed_controls"]
+                                     or controls != control_names(content)):
             raise ValueError(f"Local proof lacks the named controls: {name}")
     command, guard, source, blob = reviewed_guard(base, head, template_tree)
     if (receipt["guard_source"], receipt["guard_blob"], receipt["guard_sha256"]) != (
