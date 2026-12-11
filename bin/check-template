@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Compare the reviewed PR tree with a trusted local template baseline."""
+
+import argparse
+import re
+import subprocess
+import sys
+
+POLICIES = ("AGENTS.md", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md")
+TOOLS = {"bin/check-template": "100755", "docs/engineering.md": "100644"}
+BEGIN = b"<!-- repository-specific:start -->\n"
+END = b"<!-- repository-specific:end -->\n"
+LICENSE = "LICENSE"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-replace-objects", *args])
+
+
+def require_object(object_id, kind):
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", object_id):
+        raise ValueError(f"Expected a full Git {kind} ID")
+    if git("cat-file", "-t", object_id).strip().decode() != kind:
+        raise ValueError(f"Expected {object_id} to be a Git {kind}")
+
+
+def entries(revision, *paths):
+    result = {}
+    for entry in git("ls-tree", "--full-tree", "-z", revision, "--", *paths).split(b"\0"):
+        if entry:
+            metadata, path = entry.split(b"\t", 1)
+            mode, _, object_id = metadata.decode().split()
+            result[path.decode()] = mode, object_id
+    return result
+
+
+def required(files, path, mode):
+    entry = files.get(path)
+    if entry is None or entry[0] != mode:
+        raise ValueError(f"{path}: missing or replaced required file")
+    return entry[1]
+
+
+def shared_text(object_id, path):
+    content = git("cat-file", "blob", object_id)
+    before, start, tail = content.partition(BEGIN)
+    local, end, after = tail.partition(END)
+    if (not start or not end or (before and not before.endswith(b"\n")) or (local and not local.endswith(b"\n"))
+            or content.count(BEGIN.rstrip(b"\n")) != 1 or content.count(END.rstrip(b"\n")) != 1):
+        raise ValueError(f"{path}: expected one repository-specific section on separate lines")
+    return before + start + end + after
+
+
+def check(base, head, template_tree=None, license_tree=None):
+    require_object(base, "commit")
+    require_object(head, "commit")
+    for approved_tree in (template_tree, license_tree):
+        if approved_tree is not None:
+            require_object(approved_tree, "tree")
+    git("merge-base", "--is-ancestor", base, head)
+
+    expected = entries(template_tree or base, *POLICIES, *TOOLS)
+    candidate = entries(head, *POLICIES, *TOOLS, LICENSE)
+    for path in POLICIES:
+        original = shared_text(required(expected, path, "100644"), path)
+        proposed = shared_text(required(candidate, path, "100644"), path)
+        if original != proposed:
+            raise ValueError(f"{path}: shared template text changed")
+    for path, mode in TOOLS.items():
+        if required(expected, path, mode) != required(candidate, path, mode):
+            raise ValueError(f"{path}: shared template tool or guide changed")
+
+    license_entry = entries(license_tree or base, LICENSE).get(LICENSE)
+    if license_entry is not None and license_entry[0] not in ("100644", "100755"):
+        raise ValueError(f"{LICENSE}: expected a regular file in the approved baseline")
+    if candidate.get(LICENSE) != license_entry:
+        raise ValueError(f"{LICENSE}: differs from this repository's approved choice")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", required=True, help="exact protected base commit")
+    parser.add_argument("--head", required=True, help="exact reviewed candidate commit")
+    parser.add_argument("--template-tree", help="independently approved tree for a baseline migration")
+    parser.add_argument("--license-tree", help="independently approved tree for a license decision")
+    args = parser.parse_args()
+    try:
+        check(args.base, args.head, args.template_tree, args.license_tree)
+    except subprocess.CalledProcessError as error:
+        print(f"Template integrity failed in Git ({error.cmd[2]}, exit {error.returncode}).", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print(f"Template integrity failed. {error}", file=sys.stderr)
+        return 1
+    print(f"Template integrity passed for {args.head} against {args.base}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

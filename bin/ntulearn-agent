@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""NTULearn's offline journeys, schema discovery, and exact-revision proof."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+RECIPE = "node", ".agents/skills/verify/scripts/drive.mjs"
+IMPORTANT_FLOWS = {
+    "library": "offline-library",
+    "session": "session-discovery",
+    "publication": "custody",
+    "renumber": "custody",
+    "watchdog": "watchdog",
+}
+
+
+def git(*args):
+    return subprocess.check_output(["git", "--no-replace-objects", *args], cwd=ROOT, text=True).strip()
+
+
+def owned_file(relative):
+    if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+        raise ValueError(f"Expected a repository-relative path: {relative!r}")
+    path = ROOT / relative
+    if ".." in Path(relative).parts or not path.resolve().is_relative_to(ROOT) or path.is_symlink() or not path.is_file():
+        raise ValueError(f"Missing repository-owned file: {relative}")
+    return path
+
+
+def argv(items):
+    if not isinstance(items, list) or not items or not all(isinstance(arg, str) and arg for arg in items):
+        raise ValueError("Expected a nonempty command argument list")
+    return items
+
+
+def profile():
+    schema = json.loads(owned_file("repo-schema.json").read_text())
+    if any(type(schema[key]) is not int or schema[key] != 1 for key in ("schema_version", "proof_version")):
+        raise ValueError("Expected repository schema and proof version 1")
+    if schema["profile"] != "formal":
+        raise ValueError("NTULearn uses the formal profile")
+    caps = schema["capabilities"]
+    for pointer in ("cli", "verify_skill", "feature_map"):
+        owned_file(caps[pointer])
+    feature_map = owned_file(caps["feature_map"])
+    indexed = set(re.findall(r"\]\(([a-z-]+\.md)\)", feature_map.read_text()))
+    journeys, skills = set(), set()
+    subsystems = schema["subsystems"]
+    for flow, owner in IMPORTANT_FLOWS.items():
+        area = subsystems.get(owner, {})
+        chart = area.get("formal", {}).get("charts", {}).get(flow)
+        if chart is None:
+            raise ValueError(f"Missing chart for important flow: {flow} ({owner})")
+        owned_file(chart)
+    for name, area in subsystems.items():
+        if not re.fullmatch("[a-z][a-z-]+", name):
+            raise ValueError(f"Invalid subsystem: {name}")
+        journey = owned_file(area["journey"])
+        if journey.parent != feature_map.parent or journey.name in journeys:
+            raise ValueError(f"Invalid or duplicate journey: {name}")
+        journeys.add(journey.name)
+        argv(area["behavior"])
+        formal = area["formal"]
+        skill = owned_file(formal["skill"])
+        if skill in skills or not skill.read_text().startswith("---\nname: "):
+            raise ValueError(f"{name} needs a dedicated discoverable formal skill")
+        skills.add(skill)
+        owned_file(formal["bindings"])
+        owned_file(formal["suite"])
+        argv(formal["command"])
+        controls = formal["controls"]
+        if (not isinstance(controls, list) or not controls
+                or not all(isinstance(control, str) and control for control in controls)
+                or len(set(controls)) != len(controls)):
+            raise ValueError(f"{name} needs named failing controls")
+        for pointer in formal.get("charts", {}).values():
+            owned_file(pointer)
+    if indexed != journeys or indexed != {p.name for p in feature_map.parent.glob("*.md") if p != feature_map}:
+        raise ValueError("Feature index, journey files, and schema coverage differ")
+    return schema
+
+
+def reviewed_guard(base, head, template_tree):
+    approved = []
+    if template_tree:
+        if not re.fullmatch("[0-9a-f]{40}", template_tree) or git("cat-file", "-t", template_tree) != "tree":
+            raise ValueError("Pass an independently reviewed full template tree ID")
+        approved = ["--template-tree", template_tree]
+    source = base if git("ls-tree", base, "--", "bin/check-template") else template_tree
+    if not source:
+        raise ValueError("First adoption requires the independently reviewed template tree")
+    entry = git("ls-tree", source, "--", "bin/check-template")
+    if not re.fullmatch(r"100755 blob [0-9a-f]{40}\tbin/check-template", entry):
+        raise ValueError("Missing executable guard in the protected or independently reviewed tree")
+    guard = subprocess.check_output(
+        ["git", "--no-replace-objects", "show", f"{source}:bin/check-template"], cwd=ROOT,
+    )
+    return ("python3", "-I", "-B", "-", "--base", base, "--head", head, *approved), guard
+
+
+def verify(schema, base, out, template_tree):
+    if not re.fullmatch("[0-9a-f]{40}", base):
+        raise ValueError("Pass the full protected base SHA")
+    if not out.is_absolute() or out.resolve().is_relative_to(ROOT):
+        raise ValueError("Choose a new absolute evidence directory outside the checkout")
+    head = git("rev-parse", "HEAD")
+    tree = git("rev-parse", "HEAD^{tree}")
+    git("merge-base", "--is-ancestor", base, head)
+    if git("status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Exact-source proof requires a clean candidate")
+    command, guard = reviewed_guard(base, head, template_tree)
+    out.mkdir(mode=0o700)
+    results = []
+
+    def run(name, command, data=None):
+        log = out / f"{name}.log"
+        began = time.monotonic()
+        with log.open("wb") as stream:
+            result = subprocess.run(command, cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT,
+                                    input=data, timeout=360, check=False)
+        results.append({"name": name, "exit": result.returncode, "passed": result.returncode == 0,
+                        "seconds": round(time.monotonic() - began, 3),
+                        "log": log.name, "sha256": hashlib.sha256(log.read_bytes()).hexdigest()})
+        print(f"{'PASS' if result.returncode == 0 else 'FAIL'} {name}", flush=True)
+
+    run("template-guard", command, guard)
+    run("native-checks", ("npm", "run", "check"))
+    run("credential-scan", ("scripts/check-secrets.sh", f"{base}..{head}"))
+    for name, area in schema["subsystems"].items():
+        formal = area["formal"]
+        run(f"{name}-behavior", area["behavior"])
+        run(f"{name}-bindings", ("shasum", "-a", "256", "-c", formal["bindings"]))
+        run(f"{name}-formal", formal["command"])
+    if git("rev-parse", "HEAD") != head or git("status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Source changed during verification")
+    result = {"schema_version": 1, "head": head, "base": base, "tree": tree, "template_tree": template_tree,
+              "guard_sha256": hashlib.sha256(guard).hexdigest(),
+              "passed": all(row["passed"] for row in results), "checks": results}
+    (out / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+    return int(not result["passed"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("schema")
+    commands.add_parser("features")
+    commands.add_parser("doctor")
+    for action in ("feature", "drive"):
+        commands.add_parser(action).add_argument("name")
+    check = commands.add_parser("verify")
+    check.add_argument("--base", required=True)
+    check.add_argument("--output", type=Path, required=True)
+    check.add_argument("--template-tree")
+    options = parser.parse_args()
+    try:
+        schema = profile()
+        if options.command == "schema":
+            print(json.dumps(schema, indent=2))
+        elif options.command == "features":
+            print(owned_file(schema["capabilities"]["feature_map"]).read_text(), end="")
+        elif options.command == "doctor":
+            return subprocess.run([*RECIPE, "doctor"], cwd=ROOT, check=False).returncode
+        elif options.command == "verify":
+            return verify(schema, options.base, options.output, options.template_tree)
+        elif options.command == "feature":
+            print(owned_file(schema["subsystems"][options.name]["journey"]).read_text(), end="")
+        else:
+            return subprocess.run(schema["subsystems"][options.name]["behavior"], cwd=ROOT, check=False).returncode
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f"NTULearn verification incomplete: {error}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

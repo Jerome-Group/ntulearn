@@ -572,8 +572,10 @@ npm run lint                  # eslint
 npm run format:check          # prettier
 ```
 
-`AGENTS.md` is the instruction file for agents and contributors both; `CONTRIBUTING.md` is how
-work flows here, and `MAP.md` says where everything lives.
-
-The project verification driver is [`.agents/skills/verify/SKILL.md`](.agents/skills/verify/SKILL.md).
-Its feature map records offline proofs and the live checks reserved for the Owner.
+Use [AGENTS.md](AGENTS.md) for repository instructions and
+[CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process.
+Run `bin/ntulearn-agent features` for journeys or `bin/ntulearn-agent schema`
+for formal coverage. `bin/ntulearn-agent drive offline-library` exercises the ordinary
+`library` CLI on isolated course folders. The
+[verify skill](.agents/skills/verify/SKILL.md) lists the local delivery
+checks and the authenticated checks reserved for the Owner.

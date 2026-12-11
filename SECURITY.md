@@ -24,3 +24,11 @@ commit, not a backport.
 
 Test against anything but your own copy. There is no bug bounty, and there is no scenario in
 which running an automated scanner against a live Jerome Group service is helpful.
+
+## Repository-specific instructions
+
+<!-- repository-specific:start -->
+The saved browser profile provides access to a student's NTULearn session.
+Omit its contents, cookies, session material, and real course identifiers
+from public reports. See [import safety](docs/import-safety.md).
+<!-- repository-specific:end -->
