@@ -4,3 +4,6 @@ stateDiagram-v2
     Opening --> Ready
     Opening --> Closed
     Opening --> Unconfirmed
+    Ready --> ReadingMemberships
+    ReadingMemberships --> Courses
+    ReadingMemberships --> PaginationRefused

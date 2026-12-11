@@ -1,4 +1,4 @@
-f941c8a0def24596a1f992dc4a2e766f574d71a946e09f7d1374da988a2846c3  .agents/skills/verify/scripts/flow-proof.mjs
+c5355f48de1f290e8b90777e48c30083b963fb55ccd03bfeeff987a4eeb9ce4a  .agents/skills/verify/scripts/flow-proof.mjs
 edb5878d294b4184664a353d9e999fe0ebff9249d9f892d73b8f760b1c0149e8  src/capabilities/status.mjs
 5478debc2ca65e27dc0a419e74516ca005ceb68d244ecdf53250f25ec812474d  src/capabilities/health.mjs
 1d11ee17a32bee823dc5b130d9a30532f887d5812c53bcd4e6de8a422694161d  src/capabilities/read.mjs

@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { localStatus } from "../../../../src/capabilities/status.mjs";
 import { openSignedInContext } from "../../../../src/ntulearn/session.mjs";
+import { NtulearnReader } from "../../../../src/ntulearn/reader.mjs";
 import { writeWithoutReplacing } from "../../../../src/sync/files.mjs";
 import { renumberFile, renumberRecoveries } from "../../../../src/sync/renumber-files.mjs";
 
@@ -216,6 +217,45 @@ async function proveSession() {
   }
 }
 
+async function proveMemberships() {
+  for (const repeated of [false, true]) {
+    const seen = [];
+    const first = [{ course: { id: "_first_1", effectiveAvailability: { available: "Yes" } } }, {}];
+    const reader = new NtulearnReader(async (path) => {
+      seen.push(path);
+      if (path.endsWith("/users/me")) return { id: "synthetic-student" };
+      if (path.includes("/memberships?"))
+        return { results: first, paging: { nextPage: "/next-memberships" } };
+      assert.equal(path, "/next-memberships");
+      return {
+        results: [{ course: { id: "_second_1" } }],
+        paging: repeated ? { nextPage: path } : {},
+      };
+    });
+    const trace = ["Ready", "ReadingMemberships"];
+    if (repeated) {
+      await assert.rejects(reader.listCourses(), /pagination is invalid/);
+      trace.push("PaginationRefused");
+    } else {
+      const courses = await reader.listCourses();
+      assert.deepEqual(
+        courses.map(({ id, available }) => [id, available]),
+        [
+          ["_first_1", "Yes"],
+          ["_second_1", null],
+        ],
+      );
+      trace.push("Courses");
+    }
+    assert.equal(seen.length, 3);
+    observe("session", trace, [
+      "Ready",
+      "ReadingMemberships",
+      repeated ? "PaginationRefused" : "Courses",
+    ]);
+  }
+}
+
 async function proveCustody() {
   for (const occupied of [null, "accepted", "different"]) {
     const path = join(fixture, `publish-${occupied}`);
@@ -315,8 +355,7 @@ const mutations = {
   },
 };
 
-async function proveMutation() {
-  const control = mutations[owner];
+async function proveMutation(control = mutations[owner]) {
   const args = [
     "--test",
     "--test-reporter=tap",
@@ -327,7 +366,7 @@ async function proveMutation() {
   const pristine = command(args);
   assert.equal(pristine.status, 0, pristine.stdout + pristine.stderr);
   assert.match(pristine.stdout, /# pass [1-9]/);
-  const copy = join(fixture, "mutation");
+  const copy = join(fixture, control.name);
   await mkdir(copy);
   for (const entry of ["src", "test", "package.json"]) {
     await cp(join(root, entry), join(copy, entry), { recursive: true });
@@ -443,7 +482,10 @@ async function proveWatchdog() {
 const proofs = {
   "local-health-status": proveStatus,
   "offline-library": proveLibrary,
-  "session-discovery": proveSession,
+  "session-discovery": async () => {
+    await proveSession();
+    await proveMemberships();
+  },
   custody: proveCustody,
   watchdog: proveWatchdog,
 };
@@ -452,6 +494,16 @@ try {
   await proofs[owner]();
   for (const [flow, paths] of traces) await chart(flow, paths);
   await proveMutation();
+  if (owner === "session-discovery") {
+    await proveMutation({
+      name: "discard-membership-pages",
+      source: "src/ntulearn/collections.mjs",
+      old: 'path = page.paging?.nextPage ?? "";',
+      next: 'path = "";',
+      test: "test/reader.test.mjs",
+      witness: "course list follows membership pages",
+    });
+  }
 } finally {
   await rm(fixture, { recursive: true, force: true });
 }
