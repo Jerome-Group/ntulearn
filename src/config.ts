@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
@@ -11,6 +12,12 @@ const path = z
   .refine((value) => !value.includes("\0"));
 const settings = z.object({
   driveMountPath: path.optional(),
+  libraryRoot: path.optional(),
+  volumeUUID: z
+    .string()
+    .regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
+    .optional(),
+  academicOS: z.object({ launcher: path, config: path }).optional(),
   profilePath: path.default(".data/chrome-profile"),
   statePath: path.default(".data/state.json"),
   watchdogTimeoutMs: z
@@ -29,7 +36,25 @@ const settings = z.object({
           .refine((k) => k.toLowerCase() !== "all"),
         courseId: z.string().regex(/^[A-Za-z0-9_-]{1,256}$/),
         destination: path,
-        enabled: z.boolean().default(true),
+        enabled: z.boolean().default(false),
+        module: path.optional(),
+        weekStarts: z.array(z.iso.date()).length(13).optional(),
+        recordings: z
+          .record(
+            z.string().regex(/^[a-f0-9]{64}$/),
+            z.object({
+              date: z.iso.date().optional(),
+              week: z.int().min(1).max(13).optional(),
+              purpose: z.string().trim().min(1).max(100).optional(),
+              nonTeaching: z.literal(true).optional(),
+              entryId: z
+                .string()
+                .regex(/^(?:[01]_[a-z0-9]{6,24}|(?:zoom|sharepoint)-[a-f0-9]{24})$/i)
+                .optional(),
+              notes: z.string().trim().min(1).max(1000),
+            }),
+          )
+          .optional(),
       }),
     )
     .max(1000),
@@ -54,6 +79,40 @@ function overlap(a: string, b: string) {
   const x = resolve(a).normalize("NFC").toLowerCase();
   const y = resolve(b).normalize("NFC").toLowerCase();
   return x === y || x.startsWith(y + sep) || y.startsWith(x + sep);
+}
+
+function diskInfo(path: string) {
+  const plist = execFileSync("/usr/sbin/diskutil", ["info", "-plist", path], {
+    timeout: 8000,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return JSON.parse(
+    execFileSync("/usr/bin/plutil", ["-convert", "json", "-o", "-", "-"], {
+      input: plist,
+      encoding: "utf8",
+      timeout: 4000,
+      stdio: ["pipe", "pipe", "pipe"],
+    }),
+  );
+}
+
+function mounted(path: string | null, uuid: string) {
+  try {
+    if (process.platform !== "darwin" || !path || path === "/") return false;
+    const info = diskInfo(path);
+    return (
+      info.MountPoint === path &&
+      info.VolumeUUID?.toLowerCase() === uuid.toLowerCase() &&
+      info.Internal === false &&
+      info.Writable === true &&
+      (info.APFSPhysicalStores ?? []).every(
+        (store: { APFSPhysicalStore: string }) =>
+          diskInfo(store.APFSPhysicalStore).Internal === false,
+      )
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function loadConfig(
@@ -89,9 +148,30 @@ export async function loadConfig(
   const driveMountPath = input.driveMountPath
     ? await physical(resolve(root, input.driveMountPath))
     : null;
+  const libraryRoot = input.libraryRoot ? resolve(root, input.libraryRoot) : null;
+  if (input.volumeUUID && (!libraryRoot || !mounted(driveMountPath, input.volumeUUID)))
+    throw new Problem("Mount the configured external library volume before retrying.");
+  if (libraryRoot) {
+    const stats = await lstat(libraryRoot).catch(missing);
+    if (
+      !driveMountPath ||
+      driveMountPath === "/" ||
+      !libraryRoot.startsWith(driveMountPath + sep) ||
+      !stats?.isDirectory() ||
+      (await physical(libraryRoot)) !== libraryRoot ||
+      stats.dev !== (await lstat(driveMountPath)).dev
+    )
+      throw new Problem("Restore the private library on its configured mount before retrying.");
+  }
   const courses = await Promise.all(
     input.courses.map(async (course) => {
       const destination = await physical(resolve(root, course.destination));
+      if (
+        libraryRoot &&
+        (!destination.startsWith(libraryRoot + sep) ||
+          destination !== resolve(root, course.destination))
+      )
+        throw new Problem("Every site needs its own real folder inside the private library.");
       return {
         ...course,
         destination,
@@ -124,6 +204,11 @@ export async function loadConfig(
     statePath,
     directory,
     driveMountPath,
+    libraryRoot,
+    root,
+    configPath,
+    configDigest: sha256(raw),
+    academicOS: input.academicOS,
     watchdogTimeoutMs: input.watchdogTimeoutMs,
   };
 }
@@ -132,10 +217,9 @@ export type Config = Awaited<ReturnType<typeof loadConfig>>;
 export type Site = Config["courses"][number];
 
 export function select(config: Config, key = "all") {
-  if (key === "all") return config.courses.filter((course) => course.enabled);
+  if (key === "all") return config.courses;
   const site = config.courses.find((course) => course.key.toLowerCase() === key.toLowerCase());
-  if (!site?.enabled)
-    throw new Problem("Unknown or excluded site. Check the configured course key.");
+  if (!site) throw new Problem("Unknown site. Check the configured course key.");
   return [site];
 }
 
@@ -146,6 +230,11 @@ export async function ready(config: Config, site: Site) {
   if (!first || (await physical(site.destination)) !== site.destination) return false;
   const target = await lstat(site.destination).catch(missing);
   if (target && !target.isDirectory()) return false;
+  if (config.libraryRoot) {
+    if (!target || target.dev !== (await lstat(config.libraryRoot)).dev) return false;
+    const marker = await readBounded(join(site.destination, ".ntulearn-site"), 128);
+    return marker?.toString("utf8") === site.siteId + "\n";
+  }
   return (await lstat(join(mount, first)).catch(missing))?.isDirectory() === true;
 }
 

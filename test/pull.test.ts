@@ -1,0 +1,386 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
+import { loadConfig } from "../src/config.ts";
+import { filingEvidence } from "../src/pull.ts";
+import { sha256 } from "../src/sync/files.ts";
+import { checkChart } from "./support/flow.ts";
+
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "manual library "));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const libraryRoot = join(root, "collection"),
+    file = join(root, "courses.json");
+  mkdirSync(libraryRoot);
+  mkdirSync(join(root, "profile"), { mode: 0o700 });
+  const entries = ["one", "two"].map((courseId, i) => ({
+    courseId,
+    key: i ? "AB1234-TUT" : "AB1234",
+    module: "Y1S1/AB1234",
+    enabled: false,
+    destination: join(libraryRoot, courseId),
+  }));
+  for (const site of entries) {
+    mkdirSync(site.destination);
+    writeFileSync(join(site.destination, ".ntulearn-site"), sha256(site.courseId) + "\n");
+  }
+  const save = (extra: object = {}) =>
+    writeFileSync(
+      file,
+      JSON.stringify({
+        libraryRoot,
+        driveMountPath: root,
+        profilePath: join(root, "profile"),
+        statePath: join(root, "runtime", "state.json"),
+        courses: entries,
+        ...extra,
+      }),
+    );
+  save();
+  function run(step: string, code: number, ...args: string[]) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        new URL("support/campus.ts", import.meta.url).href,
+        fileURLToPath(new URL("../src/cli.mjs", import.meta.url)),
+        ...args,
+      ],
+      {
+        timeout: 30000,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: join(root, "tools") + ":" + process.env.PATH,
+          NTULEARN_CONFIG_PATH: file,
+          NTULEARN_SCENARIO: step,
+          NTULEARN_CLOCK: "2026-06-10T21:01:00.000Z",
+        },
+      },
+    );
+    assert.equal(result.status, code, result.stdout + result.stderr);
+    return result.stdout ? JSON.parse(result.stdout) : null;
+  }
+  return { save, root, file, libraryRoot, run, entries };
+}
+
+test("manual pull resumes after interruption and refusal without scheduling a site", async (t) => {
+  const { root, entries, run, file, save } = fixture(t);
+  const trace: [string, string, string][] = [];
+  const move = (from: string, action: string, to: string) => trace.push([from, action, to]);
+  const first = run("first", 0, "pull", "all");
+  assert.equal(first.memberships, 2);
+  assert.equal(first.results[0].media.gallery, "absent");
+  assert(
+    first.results.every((row: { counts: { downloaded: number } }) => row.counts.downloaded === 1),
+  );
+  move("disconnected", "pull", first.status);
+  assert.equal(run("interrupted", 42, "pull", "AB1234"), null);
+  const status = run("repeat", 0, "status");
+  assert.equal(status.status, "disconnected");
+  assert.equal(status.manual.current, "AB1234");
+  move(first.status, "interrupted", status.manual.status);
+  const retry = run("refused", 1, "pull", "all");
+  assert.equal(retry.results[1].media.status, "refused");
+  assert.equal(retry.results[0].counts.downloaded, 1);
+  move(status.manual.status, "resume", retry.status);
+  const recovered = run("repeat", 0, "pull", "all");
+  move(retry.status, "retry", recovered.status);
+  assert.equal(recovered.results[0].counts.downloaded, 0);
+  assert.equal(recovered.results[0].counts.skipped, 1);
+  assert.equal(recovered.results[1].counts.skipped, 1);
+  assert.equal(run("repeat", 0, "watchdog").status, "disconnected");
+  assert.equal(existsSync(join(root, "runtime/latest.json")), false);
+  assert((await loadConfig(root, file)).courses.every((s) => !s.enabled));
+  const folder = entries[0]!.destination;
+  const history = run("repeat", 0, "verify", "AB1234");
+  assert(history.sites[0].history.verified >= 3);
+  writeFileSync(join(folder, "01 Week 1", "01 Slides.pdf"), "damaged");
+  const damaged = run("repeat", 1, "verify", "AB1234");
+  assert.equal(damaged.sites[0].status, "invalid");
+  move(recovered.status, "earlier edition changed", damaged.sites[0].status);
+  checkChart("manual-library", "pull", trace);
+  save({ courses: [{ ...entries[1], enabled: true }, entries[0]] });
+  const scheduled = run("repeat", 0, "watchdog");
+  assert.equal(scheduled.results.length, 1);
+  assert.equal(scheduled.results[0].key, "AB1234-TUT");
+  assert.equal(scheduled.results[0].media.gallery, "absent");
+  assert.equal(run("repeat", 0, "status").due, "complete");
+});
+
+test("a manual handoff rejects apparent success with a mismatched site or a preview", async (t) => {
+  const { root, file, run, save } = fixture(t);
+  const config = await loadConfig(root, file);
+  const selected = config.courses[0]!;
+  const observed = {
+    key: selected.key,
+    siteId: selected.siteId,
+    status: "verified",
+    finishedAt: "2026-06-10T21:01:00.000Z",
+  };
+  const receipt = {
+    mode: "manual",
+    preview: false,
+    gaps: [],
+    imports: { sites: [observed] },
+  };
+  assert.equal(filingEvidence(receipt, 0, [observed]), "complete");
+  assert.throws(() => filingEvidence(receipt, 2, [observed]));
+  assert.throws(() => filingEvidence({ ...receipt, gaps: ["missing report"] }, 0, [observed]));
+  assert.throws(() => filingEvidence({ ...receipt, preview: true }, 0, [observed]));
+  assert.throws(() =>
+    filingEvidence(receipt, 0, [
+      observed,
+      { ...observed, key: "AB1234-TUT", siteId: sha256("two") },
+    ]),
+  );
+  assert.throws(() =>
+    filingEvidence(
+      { ...receipt, imports: { sites: [{ ...observed, siteId: sha256("two") }] } },
+      0,
+      [observed],
+    ),
+  );
+  const launcher = join(root, "file"),
+    output = join(root, "args");
+  writeFileSync(
+    launcher,
+    "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" +
+      output +
+      "'\nprintf '%s\\n' '" +
+      JSON.stringify(receipt) +
+      "'\n",
+    { mode: 0o700 },
+  );
+  save({ academicOS: { launcher, config: file } });
+  assert.equal(run("first", 0, "pull", "AB1234").filing.status, "complete");
+  assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"), [
+    "imports",
+    "file",
+    "--config",
+    file,
+    "--site",
+    "AB1234",
+    "--json",
+  ]);
+  const stale = {
+    ...receipt,
+    imports: {
+      sites: [
+        {
+          key: selected.key,
+          siteId: selected.siteId,
+          status: "verified",
+          finishedAt: "2022-01-01T00:00:00.000Z",
+        },
+      ],
+    },
+  };
+  writeFileSync(launcher, "#!/bin/sh\nprintf '%s\\n' '" + JSON.stringify(stale) + "'\n");
+  assert.equal(run("first", 1, "pull", "AB1234").filing.status, "failed");
+  writeFileSync(launcher, "#!/bin/sh\nprintf 'invalid'\n");
+  assert.equal(run("first", 1, "pull", "AB1234").filing.status, "failed");
+});
+
+test("a local recording needs verified text and keeps earlier corrections", (t) => {
+  const { entries, root, run } = fixture(t);
+  const course = entries[0]!.destination;
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  const tracks = {
+    format: { duration: "8" },
+    streams: [{ codec_type: "audio" }, { codec_type: "video", width: 1024, height: 768 }],
+  };
+  writeFileSync(
+    join(tools, "ffprobe"),
+    "#!/bin/sh\nprintf '%s\\n' '" + JSON.stringify(tracks) + "'\n",
+    { mode: 0o700 },
+  );
+  writeFileSync(join(tools, "ffmpeg"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  const name = join(course, "Week 1 Tutorial 2026-08-11");
+  const report = () => JSON.parse(readFileSync(join(course, "recordings.json"), "utf8"));
+  const trace: [string, string, string][] = [];
+  writeFileSync(name + ".mp4", "synthetic video");
+  const missing = run("first", 1, "pull", "AB1234");
+  assert.equal(missing.results[0].media.ready, 0);
+  const prior = report().status;
+  trace.push(["absent", "no transcript", prior]);
+  writeFileSync(name + ".vtt", "WEBVTT\n\n00:00.000 --> 00:08.000\nFirst take x equal to 3.\n");
+  const first = run("first", 0, "pull", "AB1234");
+  const received = report();
+  assert.equal(first.results[0].media.ready, 1);
+  assert.equal(received.recordings[0].week, 1);
+  assert.equal(received.recordings[0].purpose, "Tutorial");
+  assert.equal(received.recordings[0].date, "2026-08-11");
+  const index = readFileSync(join(course, "Recordings.html"), "utf8");
+  assert(index.includes("Week%201%20Tutorial%202026-08-11.mp4"));
+  const transcript = decodeURIComponent(index.match(/href="([^"]+)">Text</)?.[1] ?? "");
+  assert(transcript.endsWith(".txt"));
+  const document = readFileSync(resolve(course, transcript), "utf8");
+  const uri = document.match(/^Video: (file:.+)$/m)?.[1];
+  assert(uri);
+  assert.equal(fileURLToPath(uri), name + ".mp4");
+  assert.match(document, /First take x equal to 3/);
+  trace.push([prior, "caption added", received.status]);
+  const corrected = "First take x equal to 3. Sorry, x equals 4.\n";
+  writeFileSync(join(course, "Recordings", sha256("synthetic video"), "Reviewed.txt"), corrected);
+  run("first", 0, "pull", "AB1234");
+  const fresh = report(),
+    pair = fresh.recordings[0];
+  assert.equal(received.recordings[0].id, pair.id);
+  assert.notEqual(received.recordings[0].textPath, pair.textPath);
+  assert.equal(pair.textSha256, sha256(corrected));
+  assert.match(readFileSync(received.recordings[0].textPath, "utf8"), /equal to 3/);
+  trace.push([received.status, "correction retained", fresh.status]);
+  writeFileSync(pair.textPath, corrected.replace("4", "5"));
+  const changed = run("first", 1, "verify", "AB1234").sites[0];
+  assert.equal(changed.status, "invalid");
+  trace.push([fresh.status, "text changed", changed.status]);
+  writeFileSync(pair.textPath, corrected);
+  const restored = run("first", 0, "verify", "AB1234").sites[0];
+  trace.push([changed.status, "restore exact bytes", restored.status]);
+  checkChart("manual-library", "recording", trace);
+});
+
+test("losing the stored history cannot trigger a bulk refetch or a successful filing", (t) => {
+  const { root, entries, run, save, file } = fixture(t);
+  run("first", 0, "pull", "all");
+  const folder = entries[0]!.destination;
+  const requests = () =>
+    readFileSync(join(root, "requests.txt"), "utf8")
+      .split("\n")
+      .filter((path) => path.startsWith("/"));
+  const launcher = join(root, "file");
+  writeFileSync(launcher, '#!/bin/sh\ntouch "' + join(root, "invoked") + '"\nexit 1\n', {
+    mode: 0o700,
+  });
+  renameSync(join(folder, "Source editions"), join(folder, "preserved"));
+  save({ academicOS: { launcher, config: file } });
+  const before = requests();
+  const failed = run("revised", 1, "pull", "AB1234");
+  assert.equal(failed.results[0].status, "failed");
+  assert.match(failed.results[0].issues[0], /inventory missing/);
+  assert.deepEqual(requests(), before);
+  assert.equal(failed.filing.status, "failed");
+  assert(!existsSync(join(root, "invoked")));
+});
+
+test("an incomplete batch files only sites with a current receipt", async (t) => {
+  const { root, entries, run, save, file } = fixture(t);
+  run("first", 0, "pull", "all");
+  const launcher = join(root, "file");
+  const selected = (await loadConfig(root, file)).courses[1]!;
+  const observed = {
+    key: selected.key,
+    siteId: selected.siteId,
+    status: "verified",
+    finishedAt: "2026-06-10T21:01:00.000Z",
+  };
+  const receipt = {
+    mode: "manual",
+    preview: false,
+    gaps: [],
+    imports: { sites: [observed] },
+  };
+  writeFileSync(
+    launcher,
+    "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '" +
+      join(root, "requests-file") +
+      "'\nprintf '%s\\n' '" +
+      JSON.stringify(receipt) +
+      "'\n",
+    { mode: 0o700 },
+  );
+  const stale = entries[0]!.destination;
+  renameSync(join(stale, ".ntulearn-site"), join(stale, "preserved"));
+  save({ academicOS: { launcher, config: file } });
+  const result = run("repeat", 1, "pull", "all");
+  assert.equal(result.filing.status, "gaps");
+  assert.deepEqual(result.filing.skipped, ["AB1234"]);
+  assert.equal(result.filing.sites.length, 1);
+  assert.equal(result.filing.sites[0].status, "complete");
+  assert.deepEqual(JSON.parse(readFileSync(result.filing.sites[0].report, "utf8")), receipt);
+  assert.deepEqual(readFileSync(join(root, "requests-file"), "utf8").trim().split("\n"), [
+    "imports",
+    "file",
+    "--config",
+    file,
+    "--site",
+    "AB1234-TUT",
+    "--json",
+  ]);
+});
+
+test("the old source-only command cannot bypass manual filing in a private library", (t) => {
+  const { run, root } = fixture(t);
+  run("first", 1, "sync", "AB1234");
+  assert(!existsSync(join(root, "requests.txt")));
+});
+
+test("missing recording evidence cannot pass an offline library check", (t) => {
+  const { entries, run } = fixture(t);
+  run("first", 0, "pull", "AB1234");
+  const root = entries[0]!.destination;
+  renameSync(join(root, "recordings.json"), join(root, "preserved"));
+  const site = run("repeat", 1, "verify", "AB1234").sites[0];
+  assert.equal(site.status, "complete");
+  assert.equal(site.media.status, "unchecked");
+});
+
+test("an interrupted batch continues after the last verified site and checks it again next time", (t) => {
+  const { root, entries, run } = fixture(t);
+  const calls = () =>
+    readFileSync(join(root, "requests.txt"), "utf8")
+      .split("\n")
+      .filter((line) => line.endsWith("/courses/one")).length;
+  assert.equal(run("interrupt-second", 42, "pull", "all"), null);
+  const halted = run("repeat", 0, "status").manual;
+  assert.equal(halted.current, "AB1234-TUT");
+  assert.equal(halted.results.length, 1);
+  assert.equal(calls(), 1);
+  const resumed = run("repeat", 0, "pull", "all");
+  assert.equal(resumed.attemptId, halted.attemptId);
+  assert.equal(resumed.results[0].resumed, true);
+  assert.equal(calls(), 1);
+  const fresh = run("repeat", 0, "pull", "all");
+  assert.notEqual(fresh.attemptId, resumed.attemptId);
+  assert.equal(calls(), 2);
+  assert.equal(fresh.results[0].transfers.files, 0);
+  assert.equal(fresh.results[0].transfers.bytes, 0);
+  assert.equal(run("interrupt-second", 42, "pull", "all"), null);
+  writeFileSync(join(entries[0]!.destination, "01 Week 1", "01 Slides.pdf"), "bad original");
+  const changed = run("repeat", 1, "pull", "all");
+  assert.notEqual(changed.results[0].resumed, true);
+  assert.equal(calls(), 4);
+});
+
+test("only explicit site keys can change the future roster and no roster change starts a pull", async (t) => {
+  const { root, file, run, entries } = fixture(t);
+  const original = readFileSync(file);
+  for (const value of ["all", "", "AB1234,UNKNOWN", "AB1234,ab1234"])
+    run("first", 1, "schedule-sites", value);
+  assert.deepEqual(readFileSync(file), original);
+  const on = run("first", 0, "schedule-sites", "AB1234-TUT");
+  assert.deepEqual(on.enabled, ["AB1234-TUT"]);
+  assert.equal(on.schedulePath, join(root, "runtime/latest.json"));
+  assert(!existsSync(join(root, "requests.txt")));
+  assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
+  assert.equal(run("first", 0, "watchdog").results.length, 1);
+  assert.equal(run("first", 0, "status").due, "complete");
+  assert.equal(run("first", 0, "pull", "AB1234").results[0].key, entries[0]!.key);
+  assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
+  assert.deepEqual(run("first", 0, "schedule-sites", "off").enabled, []);
+  assert.equal(run("first", 0, "status").status, "disconnected");
+});

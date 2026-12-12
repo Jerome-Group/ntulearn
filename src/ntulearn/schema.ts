@@ -62,6 +62,7 @@ const contentDetail = z.object({
   placement: z.object({ launchLink: text }).nullish(),
   test: z.unknown().optional(),
   courseContent: text,
+  isDiscussionCreatedByStudent: z.boolean().nullish(),
   linkSourceId: text,
   linkSourceTable: text,
 });

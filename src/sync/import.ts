@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { missing, Problem, type Site } from "../config.ts";
 import {
@@ -16,15 +16,13 @@ import {
 } from "../evidence.ts";
 import { CourseRefused, type openClient, SessionRequired } from "../ntulearn/client.ts";
 import { LaunchFailure } from "../ntulearn/session.ts";
+import type { Attachment } from "../ntulearn/client.ts";
 import { type Candidate, plan, prepare } from "./editions.ts";
-import { readSite } from "./expected.ts";
+import { readSite, type SiteReader, withTopicLinks } from "./expected.ts";
 import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
 import { HISTORY, remember } from "./history.ts";
 
-export type Client = Pick<
-  Awaited<ReturnType<typeof openClient>>,
-  "readCourse" | "readAttachments" | "download"
->;
+export type Client = SiteReader & Pick<Awaited<ReturnType<typeof openClient>>, "download">;
 export type SiteResult = {
   key: string;
   status: Exclude<Receipt["status"], "running">;
@@ -41,7 +39,8 @@ export function reason(error: unknown) {
     return "Check Chrome and the private profile before retrying.";
   if (error instanceof Error && "code" in error && error.code === "NTULEARN_BROWSER_CLEANUP")
     return "Chrome cleanup unconfirmed. Inspect the owned browser before retrying.";
-  if (error instanceof SessionRequired) return "Session unavailable. Owner must run npm run login.";
+  if (error instanceof SessionRequired)
+    return "Session unavailable. Check npm run login. Interactive sign-in needs the account holder.";
   if (error instanceof CourseRefused)
     return "Access refused. Check site availability and enrollment.";
   if (error instanceof Problem) return error.message;
@@ -52,7 +51,8 @@ export function reason(error: unknown) {
 
 async function begin(site: Site, attemptId: string) {
   const startedAt = new Date().toISOString();
-  const previous = (await readReceipt(site, startedAt))?.value;
+  const last = await readReceipt(site, startedAt);
+  const previous = last?.value;
   const course = join(site.destination, "Course.md");
   if (
     previous?.schemaVersion === 1 ||
@@ -67,6 +67,33 @@ async function begin(site: Site, attemptId: string) {
     manifestSchema.parse(JSON.parse(manifest.toString("utf8"))).siteId !== site.siteId
   )
     throw new Problem("Manifest belongs to another site. Check the destination.");
+  if (last && previous?.schemaVersion === 1) {
+    await publish(await inside(site.destination, "Legacy sync status.json"), last.bytes);
+  }
+  if (
+    previous?.schemaVersion === 2 &&
+    (previous.lastSuccessfulAt ||
+      previous.counts.downloaded + previous.counts.skipped + previous.counts.markdown > 0) &&
+    (await lstat(join(site.destination, ".ntulearn-site")).catch(missing))
+  ) {
+    await checkCourseBinding(site);
+    const names = await readdir(await inside(site.destination, HISTORY)).catch(missing);
+    if (!manifest || !names?.some((name) => /^[a-f0-9]{64}$/.test(name)))
+      throw new Problem(
+        "Source inventory missing. Restore the existing library before pulling again.",
+      );
+  }
+  if (
+    previous?.schemaVersion === 2 &&
+    previous.status === "complete" &&
+    manifest &&
+    sha256(manifest) === previous.manifestSha256
+  ) {
+    await writeAtomic(
+      await inside(site.destination, "Last complete import.json"),
+      JSON.stringify({ receipt: previous, manifest: manifest.toString("utf8") }) + "\n",
+    );
+  }
   const running: Receipt = {
     schemaVersion: 2,
     producer: "ntulearn",
@@ -117,14 +144,19 @@ async function copy(
   }
   counts.uncopied = uncopiedPaths.length;
   await checkCourseBinding(site);
-  for (const { file, id, collides } of plan(files)) {
+  const paths = new Map<Attachment, string>();
+  const pending = plan(files);
+  const topic = (row: (typeof pending)[number]) =>
+    Number(row.file.kind === "page" && !!row.file.topic);
+  for (const { file, id, collides } of pending.sort((a, b) => topic(a) - topic(b))) {
     signal?.throwIfAborted();
     if (!id) {
       issues.push("Missing or duplicate source identity. Review the site.");
       continue;
     }
     try {
-      const item = await prepare(root, file, id, collides, client.download);
+      const item = await prepare(root, withTopicLinks(file, paths), id, collides, client.download);
+      if (file.kind === "attachment") paths.set(file.attachment, item.entry.relativePath);
       const key = pathKey(item.entry.relativePath);
       if (claimed.has(key)) conflicts.add(key);
       claimed.add(key);

@@ -8,8 +8,8 @@ description: Run NTULearn offline journeys, check delivery evidence and reproduc
 Use Node 24.12+, Git, a POSIX shell, `mkfifo`, and macOS `lockf` or Linux
 `flock`. Set private temporary and cache locations. Run `npm ci --ignore-scripts`
 then `bin/ntulearn-agent doctor` and `npm run check`. The [journeys](features/README.md) isolate their own
-sites, profile and clock. See [consumer replay](features/custody.md) for
-a persistent synthetic example. Never substitute account data.
+sites, profile and clock. Use the [manual library](features/manual-library.md) for a paired example.
+Use the [scheduled replay](features/custody.md) for a simulated morning. Never substitute account data.
 
 Use `bin/ntulearn-agent features`, `feature NAME`, `drive NAME` or
 `formal NAME` for a single area. The native controls run in the journeys.

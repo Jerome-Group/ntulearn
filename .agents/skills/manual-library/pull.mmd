@@ -1,0 +1,6 @@
+stateDiagram-v2
+  disconnected --> complete: pull
+  complete --> running: interrupted
+  running --> partial: resume
+  partial --> complete: retry
+  complete --> invalid: earlier edition changed

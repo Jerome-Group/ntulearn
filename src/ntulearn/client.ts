@@ -1,8 +1,13 @@
+import { instructorTopic, topicFile } from "./discussion.ts";
+import { type Accept, visitEmbeds } from "../media/players.ts";
+import type { Embed } from "../media/embeds.ts";
+import type { Site } from "../config.ts";
+import { gallery, type VisitGallery } from "../media/gallery.ts";
 import { request as playwrightRequest } from "playwright";
 import type { APIRequestContext, APIResponse } from "playwright";
 import { z } from "zod";
 import { Problem } from "../config.ts";
-import { attachedFileOf, attachmentsOf, isFile, isFolder } from "./content.ts";
+import { UnavailableDownload, attachedFileOf, attachmentsOf, isFile, isFolder } from "./content.ts";
 import {
   announcementSchema,
   conversationSchema,
@@ -30,17 +35,35 @@ const collectionSchema = z.object({
   results: z.array(z.unknown()),
   paging: z.object({ nextPage: z.string().nullish() }).nullish(),
 });
+const membershipLabel = z
+  .string()
+  .refine((value) => value.trim().length > 0)
+  .optional()
+  .catch(undefined);
+const availabilityHint = z.union([z.string(), z.boolean()]);
 const membershipSchema = z.object({
-  course: courseSchema
-    .pick({ id: true, displayId: true, displayName: true })
-    .partial({ displayName: true })
-    .extend({
-      effectiveAvailability: z
-        .object({ available: z.union([z.string(), z.boolean()]).nullish() })
-        .nullish(),
-    })
-    .nullish(),
+  courseId: idSchema.optional(),
+  course: z.object({
+    id: idSchema,
+    displayId: membershipLabel,
+    displayName: membershipLabel,
+    effectiveAvailability: z
+      .union([
+        availabilityHint,
+        z.object({ available: availabilityHint }).transform(({ available }) => available),
+      ])
+      .nullish()
+      .catch(null),
+  }),
 });
+
+type MembershipCourse = {
+  id: string;
+  displayId: string | undefined;
+  displayName: string | undefined;
+  available: string | boolean | null;
+  url: string;
+};
 
 export type CourseSnapshot = {
   course: Course;
@@ -61,7 +84,7 @@ export async function openClient(profilePath: string) {
   const request = context.request;
   const read = (address: URL, optional = false) => readJson(request, address, token, optional);
 
-  async function listCourses() {
+  async function listMemberships() {
     const response = await read(campusAddress("/learn/api/v1/users/me"));
     const { id } = parseCampus(z.object({ id: idSchema }), response, "user identity");
     const { rows } = await readCollection(
@@ -69,22 +92,37 @@ export async function openClient(profilePath: string) {
       `/learn/api/v1/users/${encodeURIComponent(id)}/memberships` +
         `?expand=course.effectiveAvailability,course.permissions,courseRole` +
         `&includeCount=true&limit=${PAGE_SIZE * 10}`,
-      membershipSchema,
+      z.unknown(),
     );
+    const courses: MembershipCourse[] = [];
+    const issues: string[] = [];
     const ids = new Set<string>();
-    return rows.flatMap(({ course }) => {
-      if (!course) return [];
-      recordId(ids, course.id);
-      return [
-        {
-          id: course.id,
-          displayId: course.displayId ?? undefined,
-          displayName: course.displayName,
-          available: course.effectiveAvailability?.available ?? null,
-          url: courseUrl(course.id),
-        },
-      ];
-    });
+    for (const [index, row] of rows.entries()) {
+      const label = `Membership row ${index + 1}`;
+      const membership = membershipSchema.safeParse(row);
+      if (!membership.success) {
+        issues.push(`${label} has a missing or invalid course identity.`);
+        continue;
+      }
+      const { courseId, course } = membership.data;
+      if (courseId !== undefined && courseId !== course.id) {
+        issues.push(`${label} has mismatched course identities.`);
+        continue;
+      }
+      if (ids.has(course.id)) {
+        issues.push(`${label} has a duplicate course identity.`);
+        continue;
+      }
+      ids.add(course.id);
+      courses.push({
+        id: course.id,
+        displayId: course.displayId,
+        displayName: course.displayName,
+        available: course.effectiveAvailability ?? null,
+        url: courseUrl(course.id),
+      });
+    }
+    return { courses, issues };
   }
 
   async function readCourse(courseId: string): Promise<CourseSnapshot> {
@@ -129,6 +167,8 @@ export async function openClient(profilePath: string) {
       const detail = parseCampus(itemSchema, await read(address), "file item");
       if (detail.id !== item.id) throw new Error("NTULearn returned a different file item.");
       attached = attachedFileOf(detail);
+      if (!attached && detail.contentDetail?.["resource/x-bb-file"]?.file?.viewerUrl)
+        throw new UnavailableDownload();
       if (!attached) throw new Error("NTULearn did not return the attachment for a file item.");
     }
     return attachmentsOf(item, attached);
@@ -136,7 +176,20 @@ export async function openClient(profilePath: string) {
 
   return {
     close: () => closeContext(context),
-    listCourses,
+    listMemberships,
+    async readTopic(course: Course, id: string) {
+      const address = campusAddress(coursePath(course.id) + "/contents/" + encodeURIComponent(id));
+      const raw = await read(address, true);
+      if (raw === UNREAD) throw new Problem("Course link unavailable.");
+      const target = parseCampus(itemSchema, raw, "file item");
+      if (target.id !== id) throw new Problem("Mismatched course link.");
+      if (target.contentHandler !== "resource/x-bb-forumlink") return null;
+      return instructorTopic(context, course, target);
+    },
+    embeds: (snapshot: CourseSnapshot, site: Site, entries: Embed[], accept: Accept) =>
+      visitEmbeds(context, snapshot, site, entries, accept),
+    gallery: (snapshot: CourseSnapshot, visit?: VisitGallery) => gallery(context, snapshot, visit),
+    listCourses: async () => (await listMemberships()).courses,
     readCourse,
     readAttachments,
     download: (attachment: Attachment) => download(request, attachment),
@@ -307,7 +360,10 @@ function attachmentRedirect(source: URL, location: string, campus: boolean): URL
     !target.port &&
     !target.username &&
     !target.password &&
-    target.pathname.startsWith(WEBDAV) &&
+    (target.pathname.startsWith(WEBDAV) ||
+      (source.pathname === target.pathname &&
+        topicFile(decodeURIComponent(source.pathname.split("/")[3] ?? ""), source.pathname) !==
+          null)) &&
     (campus
       ? FILE_HOST.test(target.hostname) && target.pathname === source.pathname
       : target.origin === source.origin)

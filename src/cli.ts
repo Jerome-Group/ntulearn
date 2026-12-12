@@ -3,20 +3,32 @@ import { createInterface } from "node:readline/promises";
 import { loadConfig, Problem } from "./config.ts";
 import { openClient } from "./ntulearn/client.ts";
 import { openLoginWindow } from "./ntulearn/session.ts";
-import { Busy, runImport, withProfile } from "./run.ts";
+import { pull, scheduleSites } from "./pull.ts";
+import { Busy, progress, runImport, withProfile } from "./run.ts";
 import { health, status } from "./schedule.ts";
 import { reason } from "./sync/import.ts";
 import { verify } from "./verify.ts";
 
 const usage =
-  "Use npm run login, discover, health, status, watchdog, sync or verify. Only sync and verify accept a course key or all.";
+  "Use pull [key|all], status or verify [key|all]. Also available: login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog.";
 
 async function main([command, key, ...other]: string[]) {
   if (
     !command ||
-    !["health", "status", "login", "discover", "watchdog", "sync", "verify"].includes(command) ||
+    ![
+      "health",
+      "status",
+      "login",
+      "discover",
+      "watchdog",
+      "schedule-sites",
+      "pull",
+      "sync",
+      "verify",
+    ].includes(command) ||
     other.length ||
-    (key !== undefined && (key === "" || !["sync", "verify"].includes(command)))
+    (key !== undefined &&
+      (key === "" || !["sync", "verify", "pull", "schedule-sites"].includes(command)))
   ) {
     throw new Problem(usage);
   }
@@ -25,10 +37,20 @@ async function main([command, key, ...other]: string[]) {
     case "health":
       return health(config);
     case "status":
-      return status(config);
+      return {
+        ...(await status(config)),
+        ...(config.libraryRoot && { manual: await progress(config) }),
+      };
+    case "schedule-sites":
+      if (!key) throw new Problem(usage);
+      return scheduleSites(config, key);
+    case "pull":
+      return pull(config, key);
     case "verify":
       return verify(config, key);
     case "sync":
+      if (config.libraryRoot)
+        throw new Problem("Use pull with a course key or all to include recordings and filing.");
       return runImport(config, false, key);
     case "watchdog": {
       const deadline = setTimeout(() => {
@@ -59,7 +81,8 @@ async function main([command, key, ...other]: string[]) {
       return withProfile(config, async () => {
         const client = await openClient(config.profilePath);
         try {
-          return { ok: true, courses: await client.listCourses() };
+          const result = await client.listMemberships();
+          return { ok: result.issues.length === 0, ...result };
         } finally {
           await client.close();
         }

@@ -8,8 +8,8 @@ mode `0700`. Never log cookies or tokens. Convert file URLs with
 
 If a saved-session read stalls at the identity provider, an agent may recheck
 with `npm run login`. Press Enter only after Courses appears unaided. Hand
-control to the Owner if the page asks for input. Leave first login, MFA and
-live course operations to the Owner.
+control to the Owner for credentials or MFA. The agent runs authorized
+manual commands through verification.
 
 ## Protect the copy
 
@@ -36,5 +36,5 @@ claim from the retired renumber command.
    against the intent. Another hard link or an open writer can still change
    the inode. Keep malformed or ambiguous claims for manual review.
 3. Restore only to a vacant name. Verify the recovered bytes and links
-   independently. The Owner removes the private `.ntulearn-renumber-*`
-   claim only after recovery and checks the next report for that course.
+   independently. Remove the private `.ntulearn-renumber-*`
+   claim only after recovery. Check the next report for that course.

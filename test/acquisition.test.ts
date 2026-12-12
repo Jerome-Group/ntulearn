@@ -1,17 +1,18 @@
-import { demo } from "./support/demo.ts";
-import { checkChart } from "./support/flow.ts";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
 import type { TestContext } from "node:test";
-import { chromium, request } from "playwright";
-import type { APIRequestContext } from "playwright";
 import { CourseRefused, openClient, SessionRequired } from "../src/ntulearn/client.ts";
+import { topicFile } from "../src/ntulearn/discussion.ts";
 import { openLoginWindow } from "../src/ntulearn/session.ts";
 import { readSite } from "../src/sync/expected.ts";
 import { reason } from "../src/sync/import.ts";
+import { demo } from "./support/demo.ts";
+import { checkChart } from "./support/flow.ts";
+import { chromium, request } from "playwright";
+import type { APIRequestContext } from "playwright";
 
 const CAMPUS = "https://ntulearn.ntu.edu.sg";
 const FILE_HOST = "https://alt-0123456789abc.blackboard.com";
@@ -129,7 +130,15 @@ test("reads multiple membership pages without leaking or retaining responses", a
     assert.equal(token, SYNTHETIC_TOKEN);
     assert.equal(maxRedirects, 0);
     if (address.pathname.endsWith("/users/me")) return { data: { id: "student" } };
-    if (address.pathname === "/next") return { data: { results: [{ course: { id: "second" } }] } };
+    if (address.pathname === "/next")
+      return {
+        data: {
+          results: [
+            { course: { id: "second" } },
+            { courseId: "third", course: { id: "third", effectiveAvailability: false } },
+          ],
+        },
+      };
     assert.equal(address.pathname, "/learn/api/v1/users/student/memberships");
     return address.search === "?offset=1000"
       ? { data: { results: [], paging: { nextPage: "/next" } } }
@@ -148,6 +157,7 @@ test("reads multiple membership pages without leaking or retaining responses", a
       [
         ["site", "Yes"],
         ["second", null],
+        ["third", false],
       ],
     );
     assert.equal((await stat(fixture.profile)).mode & 0o777, 0o700);
@@ -159,6 +169,81 @@ test("reads multiple membership pages without leaking or retaining responses", a
     await client.close();
   }
   assert.equal(fixture.state.closed, 1);
+});
+
+test("reports invalid membership identities and returns other courses across pages", async (t) => {
+  const fixture = await browser(t, ({ address }) => {
+    if (address.pathname.endsWith("/users/me")) return { data: { id: "student" } };
+    if (!address.searchParams.has("offset"))
+      return {
+        data: {
+          results: [
+            { courseId: "missing" },
+            { courseId: "outer", course: { id: "first" } },
+            {
+              courseId: "first",
+              course: {
+                id: "first",
+                displayId: " ",
+                displayName: null,
+                effectiveAvailability: "Yes",
+              },
+            },
+          ],
+          paging: { nextPage: "?offset=1000" },
+        },
+      };
+    return {
+      data: {
+        results: [
+          { course: { id: "first", displayName: "Duplicate" } },
+          { course: { id: "invalid/path" } },
+          { courseId: 42, course: { id: "third" } },
+          null,
+          {
+            courseId: "second",
+            course: {
+              id: "second",
+              displayId: "SYN102",
+              displayName: "   ",
+              effectiveAvailability: { detail: "unknown" },
+            },
+          },
+        ],
+      },
+    };
+  });
+  const client = await openClient(fixture.profile);
+  try {
+    assert.deepEqual(await client.listMemberships(), {
+      courses: [
+        {
+          id: "first",
+          displayId: undefined,
+          displayName: undefined,
+          available: "Yes",
+          url: CAMPUS + "/ultra/courses/first/outline",
+        },
+        {
+          id: "second",
+          displayId: "SYN102",
+          displayName: undefined,
+          available: null,
+          url: CAMPUS + "/ultra/courses/second/outline",
+        },
+      ],
+      issues: [
+        "Membership row 1 has a missing or invalid course identity.",
+        "Membership row 2 has mismatched course identities.",
+        "Membership row 4 has a duplicate course identity.",
+        "Membership row 5 has a missing or invalid course identity.",
+        "Membership row 6 has a missing or invalid course identity.",
+        "Membership row 7 has a missing or invalid course identity.",
+      ],
+    });
+  } finally {
+    await client.close();
+  }
 });
 
 test("rejects bad pagination before issuing another request", async (t) => {
@@ -602,4 +687,139 @@ test("only a transient launch failure retries, sign-in and failed cleanup stay r
   assert.match(run("first", 0, ["discover"]), /"courses":\[/);
   assert.match(run("first", 0, ["login"]), /"session":"unchecked"/);
   assert.equal(requests().filter((x) => x === "close").length, 5);
+});
+
+test("an unavailable viewer-only file does not suppress unrelated course material", async (t) => {
+  const handler = "resource/x-bb-file";
+  const page = { id: "page", title: "Withheld", contentHandler: handler, position: 0 };
+  const fixture = await browser(t, ({ address }) => {
+    if (address.pathname === SITE) return { data: course };
+    if (address.pathname.endsWith("/children"))
+      return {
+        data: {
+          results: [
+            page,
+            { id: "note", title: "Lecture", position: 1, body: { rawText: "Recent discussion" } },
+          ],
+        },
+      };
+    if (address.pathname.endsWith("/contents/page"))
+      return {
+        data: {
+          ...page,
+          contentDetail: { [handler]: { file: { viewerUrl: "/viewer", fileName: "Reading.pdf" } } },
+        },
+      };
+    return { data: { results: [] } };
+  });
+  const client = await openClient(fixture.profile);
+  try {
+    const result = await readSite(client, "site");
+    assert.equal(result.files.filter((f) => f.kind === "uncopied").length, 1);
+    assert(result.files.some((f) => f.kind === "page" && f.id === "note"));
+    assert(!result.files.some((f) => f.kind === "attachment"));
+  } finally {
+    await client.close();
+  }
+});
+
+test("plain course worksheet links and scoped slide attachments survive loss of campus access", async (t) => {
+  const root = "/bbcswebdav/pid-123-dt-content-rid-456_1/xid-456_1";
+  const fixture = await browser(t, ({ address }) => {
+    if (address.pathname === SITE) return { data: course };
+    if (address.pathname.endsWith("/children"))
+      return {
+        data: {
+          results: [
+            {
+              id: "_123_1",
+              title: "Worksheet",
+              position: 0,
+              body: {
+                rawText:
+                  '<a href="' +
+                  root +
+                  '">Exercise 1</a><a href="' +
+                  root +
+                  '">same</a><a href="https://example.invalid' +
+                  root +
+                  '">offsite</a><a href="' +
+                  root.replace("123", "124") +
+                  '">other</a><a href="' +
+                  root +
+                  '?token=secret">private</a>',
+              },
+            },
+          ],
+        },
+      };
+    if (address.pathname.endsWith("/announcements"))
+      return {
+        data: {
+          results: [
+            {
+              id: "news",
+              title: "Important",
+              body: {
+                rawText:
+                  '<a href="' +
+                  ANNOUNCEMENT +
+                  '/Review.pptx">Slides</a><img src="' +
+                  ANNOUNCEMENT +
+                  '/Figure.png"><a href="' +
+                  ANNOUNCEMENT +
+                  '/Bad.command">ignore</a>',
+              },
+            },
+          ],
+        },
+      };
+    return { data: { results: [] } };
+  });
+  const client = await openClient(fixture.profile);
+  try {
+    const { files } = await readSite(client, "site");
+    const attached = files.filter((f) => f.kind === "attachment");
+    assert.deepEqual(
+      attached.map((x) => x.attachment.fileName),
+      ["Exercise 1", "Review.pptx", "Figure.png"],
+    );
+    assert(!JSON.stringify(attached).includes("secret"));
+  } finally {
+    await client.close();
+  }
+});
+
+test("only durable topic files of the current offering are accepted", () => {
+  const url = "https://ntulearn.ntu.edu.sg/courses/1/AB0001/db/_12_1/embedded/Figure%201.png";
+  assert.equal(topicFile("AB0001", url)?.fileName, "Figure 1.png");
+  assert.equal(topicFile("AB0001", url)?.resourceUrl, url);
+  assert.equal(topicFile("AB0001", url.replace("AB0001", "AB0002")), null);
+  assert.equal(topicFile("AB0001", url.replace("/db/", "/students/")), null);
+  assert.equal(topicFile("AB0001", url.replace("ntulearn.ntu.edu.sg", "example.test")), null);
+  assert.equal(topicFile("AB0001", url + "?session=1"), null);
+  assert.equal(topicFile("AB0001", url.replace("Figure", "%2F")), null);
+  assert.equal(topicFile("AB0001", url.replace(".png", ".exe")), null);
+});
+
+test("topic image redirect is path bound and never carries campus headers", async (t) => {
+  const path = "/courses/1/AB1234/db/_123_1/embedded/Chain%20Rule.jpg";
+  let target = path;
+  const fixture = await browser(t, ({ address }): Reply =>
+    address.origin === CAMPUS
+      ? { status: 302, headers: { location: FILE_HOST + target + "?signed=fixture" } }
+      : { body: "image", headers: { "content-type": "image/jpeg" } },
+  );
+  const c = await openClient(fixture.profile);
+  try {
+    assert.deepEqual(await c.download({ resourceUrl: path }), Buffer.from("image"));
+    assert.equal(fixture.requests.at(-1)?.authenticated, false);
+    assert.equal(fixture.requests.at(-1)?.headers, undefined);
+    target = path.replace("_123_1", "_456_1");
+    await assert.rejects(c.download({ resourceUrl: path }), /unsupported attachment redirect/);
+    target = "/courses/1/AB1234/private/file.png";
+    await assert.rejects(c.download({ resourceUrl: target }), /unsupported attachment redirect/);
+  } finally {
+    await c.close();
+  }
 });

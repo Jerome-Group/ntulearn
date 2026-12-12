@@ -92,7 +92,10 @@ test("manual ownership skips the watchdog, a second watchdog cannot overwrite, m
     [prior.status, "second watchdog blocked", settled],
     [settled, "manual sync", report.sites[0]?.status ?? "missing"],
   ]);
-  assert.match(run("repeat", 1, ["sync", "CD5678"]), /excluded/);
+  assert.match(run("repeat", 0, ["sync", "CD5678"]), /"status":"complete"/);
+  assert.match(run("repeat", 0, ["verify", "CD5678"]), /"verified":2/);
+  assert.deepEqual(latest(), prior);
+  assert.match(run("repeat", 1, ["sync", "unknown"]), /Unknown/);
 });
 
 test("killed writer leaves running evidence until a fresh retry acquires both locks", (t) => {
@@ -111,11 +114,7 @@ test("killed writer leaves running evidence until a fresh retry acquires both lo
 test("no work and missing mount stay visible without opening the browser", async (t) => {
   const { root, latest } = demo(t);
   const config = await loadConfig(root, "courses.json");
-  for (const invalid of [
-    { ...config, courses: [] },
-    { ...config, courses: config.courses.map((c) => ({ ...c, enabled: false })) },
-    { ...config, driveMountPath: join(root, "not-mounted") },
-  ]) {
+  for (const invalid of [{ ...config, driveMountPath: join(root, "not-mounted") }]) {
     const result = await runImport(invalid, true);
     assert.equal(result.ok, false);
     assert.equal(latest().status, "failed");
@@ -165,4 +164,21 @@ test("timeout closes the owned browser once and settles a failed attempt before 
   );
   run("first", 0, undefined, "2026-06-10T21:22:00.000Z");
   assert.equal(latest().status, "complete");
+});
+
+test("disconnected means no browser, attempt, stale alarm or implicit enrollment", async (t) => {
+  const { root } = demo(t);
+  const file = join(root, "courses.json");
+  const raw = JSON.parse(readFileSync(file, "utf8"));
+  for (const site of raw.courses) delete site.enabled;
+  writeFileSync(file, JSON.stringify(raw));
+  const config = await loadConfig(root, "courses.json");
+  assert.equal(config.courses.filter((c) => c.enabled).length, 0);
+  const before = join(root, "runtime/latest.json");
+  assert.equal((await runImport(config, true)).status, "disconnected");
+  assert.equal(existsSync(before), false);
+  assert.equal((await health(config)).ok, true);
+  writeFileSync(before, "retired receipt");
+  assert.equal((await status(config)).status, "disconnected");
+  assert.equal(existsSync(join(root, "requests.txt")), false);
 });

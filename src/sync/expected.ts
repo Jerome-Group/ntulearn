@@ -1,6 +1,14 @@
+import { dirname, relative } from "node:path";
+import { SessionRequired } from "../ntulearn/session.ts";
+import type { Topic } from "../ntulearn/discussion.ts";
 import { announcementAttachments } from "../ntulearn/announcement-attachments.ts";
 import type { Attachment, Item, openClient } from "../ntulearn/client.ts";
-import { attachmentName, isFolder, itemPresentationOf } from "../ntulearn/content.ts";
+import {
+  UnavailableDownload,
+  attachmentName,
+  isFolder,
+  itemPresentationOf,
+} from "../ntulearn/content.ts";
 import { courseUrl } from "../ntulearn/urls.ts";
 import { orderedName, safeSegment } from "../paths.ts";
 import { announcementDocument, contentDocument, courseDocument, isoDate } from "./markdown.ts";
@@ -8,7 +16,7 @@ import { announcementDocument, contentDocument, courseDocument, isoDate } from "
 export type Expected = { path: string } & (
   | { kind: "course"; content: string }
   | { kind: "uncopied" }
-  | { kind: "page" | "announcement"; id: string; content: string }
+  | { kind: "page" | "announcement"; id: string; content: string; topic?: Topic }
   | {
       kind: "attachment";
       itemId: string;
@@ -18,7 +26,9 @@ export type Expected = { path: string } & (
 );
 
 type Unread = "announcements" | "conversations";
-type SiteReader = Pick<Awaited<ReturnType<typeof openClient>>, "readCourse" | "readAttachments">;
+type Campus = Awaited<ReturnType<typeof openClient>>;
+export type SiteReader = Pick<Campus, "readCourse" | "readAttachments"> &
+  Partial<Pick<Campus, "readTopic">>;
 
 const ANNOUNCEMENTS = "Announcements";
 const ROOT = "ROOT";
@@ -50,16 +60,36 @@ export async function readSite(
       if (folderPaths.has(key)) throw new Error("NTULearn returned ambiguous content folders.");
       folderPaths.add(key);
     }
-    const page = contentDocument(item, itemPresentationOf(item, courseId));
-    if (page) files.push({ kind: "page", id: item.id, path, content: page });
+    const presentation = itemPresentationOf(item, courseId);
+    let topic: Topic | null = null;
+    if (client.readTopic && presentation?.kind === "course-link") {
+      try {
+        topic = await client.readTopic(course, presentation.targetContentId);
+        if (topic?.incomplete) files.push({ kind: "uncopied", path });
+      } catch (error) {
+        if (error instanceof SessionRequired) throw error;
+        files.push({ kind: "uncopied", path });
+      }
+    }
+    const page = topic ? "# " + item.title : contentDocument(item, presentation);
+    if (page)
+      files.push({ kind: "page", id: item.id, path, content: page, ...(topic && { topic }) });
     if (folder) continue;
 
-    const attachments = await client.readAttachments(courseId, item);
+    let attachments;
+    try {
+      attachments = await client.readAttachments(courseId, item);
+    } catch (error) {
+      if (!(error instanceof UnavailableDownload)) throw error;
+      files.push({ kind: "uncopied", path });
+      continue;
+    }
+    if (topic) attachments.push(...topic.files.map((f) => f.attachment));
     for (const attachment of attachments) {
       files.push({
         kind: "attachment",
         itemId: item.id,
-        modifiedDate: item.modifiedDate,
+        modifiedDate: topic ? undefined : item.modifiedDate,
         attachment,
         path: [...directory, orderedName(item.position, attachmentName(item, attachment))].join(
           "/",
@@ -107,6 +137,27 @@ export async function readSite(
   if (unreadAnnouncements) unread.push("announcements");
   if (unavailable.conversations) unread.push("conversations");
   return { files, unread };
+}
+
+export function withTopicLinks<T extends Extract<Expected, { id: string } | { itemId: string }>>(
+  file: T,
+  paths: Map<Attachment, string>,
+): T {
+  if (file.kind !== "page" || !file.topic) return file;
+  const { body, files, url } = file.topic;
+  const sections = [file.content, body];
+  for (const { attachment, image } of files) {
+    const name = (attachment.fileName ?? "Attachment").replace(/[[\]]/g, "");
+    const path = paths.get(attachment);
+    if (!path) {
+      sections.push("Attachment unavailable · " + name);
+      continue;
+    }
+    const target = relative(dirname(file.path), path).split("/").map(encodeURIComponent).join("/");
+    sections.push((image ? "!" : "") + "[" + name + "](<" + target + ">)");
+  }
+  sections.push("[Instructor topic](" + url + ")");
+  return { ...file, content: sections.filter(Boolean).join("\n\n") + "\n" };
 }
 
 function containingFolders(item: Item, byId: Map<string, Item>): Item[] {

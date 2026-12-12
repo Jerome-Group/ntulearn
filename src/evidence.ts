@@ -126,6 +126,11 @@ export const relativePath = z
         "sync status.json",
         "source manifest.json",
         "last synced.md",
+        "last complete import.json",
+        "legacy sync status.json",
+        "recordings.html",
+        "recordings.json",
+        "recordings",
         "source editions",
       ].includes(pathKey(value.split("/")[0] ?? "")),
   );

@@ -16,8 +16,11 @@ export type Candidate = {
   record?: { originalPath: string | null; fingerprint?: string };
 };
 
+export function pageIdentity(id: string, kind: "page" | "announcement" = "page") {
+  return sha256(JSON.stringify([kind, id]));
+}
 function sourceIdentity(file: Source) {
-  if (file.kind !== "attachment") return sha256(JSON.stringify([file.kind, file.id]));
+  if (file.kind !== "attachment") return pageIdentity(file.id, file.kind);
   const a = file.attachment;
   let id = a.id?.trim() || a.fileId?.trim();
   if (!id) {
@@ -191,9 +194,15 @@ export async function prepare(
   );
   const same = await reuse(root, prior, mark);
   if (same) return same;
+  const requested =
+    file.kind === "attachment" &&
+    !extname(file.path) &&
+    body.subarray(0, 5).equals(Buffer.from("%PDF-"))
+      ? file.path + ".pdf"
+      : file.path;
   const path =
     prior?.relativePath ??
-    (past.length || collides || held ? suffixed(file.path, id, version) : file.path);
+    (past.length || collides || held ? suffixed(requested, id, version) : requested);
   if (prior && prior.sha256 !== version && file.kind !== "attachment")
     body = restoreLegacyMarkdown(body, prior);
   if (prior && prior.bytes !== body.length) throw new Problem("Conflicting historical byte count.");

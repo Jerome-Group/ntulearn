@@ -28,7 +28,9 @@ if (step === "torn-site" || step === "torn-schedule") {
   });
   syncBuiltinESMExports();
 }
-const changes = step !== "first";
+const tutorial = step === "tutorial" || step === "correction";
+const changes = step !== "first" && step !== "tutorial";
+const title = tutorial ? "Tutorial 07 Questions" : "Slides";
 const trace = (event: string) => appendFileSync(join(root, "requests.txt"), event + "\n");
 if (process.env.NTULEARN_CLOCK)
   mock.timers.enable({
@@ -41,14 +43,19 @@ function reply(path: string) {
   if (path.endsWith("/memberships"))
     return { results: [{ course: { id: "one" } }, { course: { id: "two" } }] };
   const site = path.split("/")[5];
-  assert(site === "one" || site === "two");
+  assert(site === "one" || site === "two" || site === "parked");
   const updated = changes && site === "one";
   if (path.endsWith("/" + site))
     return { id: site, displayId: site, displayName: "Example " + site };
   if (path.endsWith("/contents/ROOT/children"))
     return {
       results: [
-        { id: "folder", position: 0, title: "Week 1", contentHandler: "resource/x-bb-folder" },
+        {
+          id: "folder",
+          position: 0,
+          title: tutorial ? "Teaching Week 8" : "Week 1",
+          contentHandler: "resource/x-bb-folder",
+        },
       ],
     };
   if (path.endsWith("/contents/folder/children"))
@@ -56,14 +63,14 @@ function reply(path: string) {
       results: [
         {
           id: "slides",
-          title: "Slides",
+          title,
           position: 0,
           contentHandler: "resource/x-bb-file",
           modifiedDate: updated ? "2026-01-02T00:00:00Z" : "2026-01-01T00:00:00Z",
           contentDetail: {
             "resource/x-bb-file": {
               file: {
-                fileName: "Slides.pdf",
+                fileName: title + ".pdf",
                 fileId: "slides-file",
                 permanentUrl: "/bbcswebdav/" + site + "/slides",
               },
@@ -128,17 +135,37 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
   };
   return {
     pages: () => [page],
+    newPage: async () => {
+      let url = "";
+      const locator = {
+        first: () => locator,
+        filter: () => locator,
+        isVisible: async () => false,
+        waitFor: async () => {},
+        count: async () => 1,
+      };
+      return {
+        goto: async (address: string) => {
+          url = address;
+          trace(new URL(url).pathname);
+        },
+        url: () => url,
+        locator: () => locator,
+        close: async () => {},
+      };
+    },
     request: {
       get: async (url: string) => {
         const path = new URL(url).pathname;
         trace(path);
         if (step === "interrupted" && path.endsWith("/courses/one")) process.exit(42);
+        if (step === "interrupt-second" && path.endsWith("/courses/two")) process.exit(42);
         if (step === "timeout" && path.endsWith("/courses/one"))
           return new Promise((_, reject) => {
             release = () => reject(new Error("closed by deadline"));
             mock.timers.tick(20 * 60_000);
           });
-        const site = path.includes("/one/") ? "one" : "two";
+        const site = path.includes("/one/") ? "one" : path.includes("/parked/") ? "parked" : "two";
         const denied =
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
@@ -150,7 +177,12 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           headers: () => ({ "content-type": "application/pdf" }),
           dispose: async () => {},
           json: async () => reply(path),
-          body: async () => pdf(site + " version " + (site === "one" && changes ? "2" : "1")),
+          body: async () =>
+            pdf(
+              tutorial
+                ? "Tutorial 7 - Week 8 - Solve x + 1 = " + (site === "one" && changes ? "4" : "3")
+                : site + " version " + (site === "one" && changes ? "2" : "1"),
+            ),
         };
       },
     },

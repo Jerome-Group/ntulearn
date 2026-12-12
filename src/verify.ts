@@ -1,6 +1,7 @@
-import { readdir } from "node:fs/promises";
+import { readdir, lstat } from "node:fs/promises";
 import { join } from "node:path";
-import { type Config, Problem, ready, select, type Site } from "./config.ts";
+import { readReport, verifyPairs } from "./media/library.ts";
+import { type Config, missing, Problem, ready, select, type Site } from "./config.ts";
 import {
   checkCourseBinding,
   checkBytes,
@@ -56,14 +57,41 @@ export async function verify(config: Config, key?: string) {
           "counts" in r && r.manifestSha256
             ? r.counts.downloaded + r.counts.skipped + r.counts.markdown
             : 0;
-        sites.push({ key: site.key, status: r.status, verified });
+        const audit =
+          config.libraryRoot && (await lstat(join(site.destination, HISTORY)).catch(missing))
+            ? await archive(site)
+            : null;
+        const report = config.libraryRoot ? await readReport(site) : null;
+        const media = report
+          ? {
+              status: report.status,
+              pairs: await verifyPairs(site, report),
+              issues: report.errors.length,
+            }
+          : config.libraryRoot
+            ? { status: "unchecked" }
+            : null;
+        if (report && JSON.stringify(report) !== JSON.stringify(await readReport(site)))
+          throw new Problem("Recording report changed. Check again.");
+        sites.push({
+          key: site.key,
+          status: r.status,
+          verified,
+          ...(audit && { history: audit }),
+          ...(media && { media }),
+        });
       }
     } catch (error) {
       sites.push({ key: site.key, status: "invalid", issue: reason(error) });
     }
   }
   return {
-    ok: sites.length > 0 && sites.every((s) => s.status === "complete"),
+    ok:
+      sites.length > 0 &&
+      sites.every(
+        (s) =>
+          s.status === "complete" && (!("media" in s) || !s.media || s.media.status === "complete"),
+      ),
     sites,
     upstream: "unchecked",
   };

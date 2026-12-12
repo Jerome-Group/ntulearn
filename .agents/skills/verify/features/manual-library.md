@@ -1,0 +1,24 @@
+# Manual pull and filing
+
+Run `bin/ntulearn-agent drive manual-library`. The agent starts `pull all`
+with two disabled sites. Read `status` after the simulated interruption.
+Repeat the pull and check `verify all`. The first revision transfers once.
+The prior edition must remain readable. A replay through the isolated
+scheduled entry point selects only the single opted-in site.
+
+Open the synthetic index and compare the recording and text hashes with
+`recordings.json`. A successful filing needs the expected site identity, a
+manual result and a real write. Check the exit code and the gaps.
+
+Use `node scripts/pair.ts "$NEW_ABSOLUTE_DIRECTORY"` to produce first and
+revised pairs for an independent reader. Pin site IDs `one` and `two` to
+`AB1234` and `AB1234-TUT` in `Y1S1/AB1234`. Verify both versions of
+Tutorial 7 for Week 8. Reopen the same result and check that no extra copy
+appears. Swap the sites and require rejection before writing.
+
+Read `future/runtime/latest.json` beside `future/courses.json`. This fixture
+uses 05:01 SGT on 12 December 2026. Run the isolated consumer at 06:00 SGT
+on that day. The opted-in site IDs, verified paths and source digests must
+match the revised manual result. A repeat must leave the filed copies intact.
+
+[Scope and controls](../../manual-library/SKILL.md)
