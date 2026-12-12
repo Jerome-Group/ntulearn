@@ -2,6 +2,7 @@
 """NTULearn's offline journeys, schema discovery, and exact-revision proof."""
 
 import argparse
+from fnmatch import fnmatchcase
 import hashlib
 import json
 from pathlib import Path
@@ -20,6 +21,14 @@ JOURNEYS = {
     "session-discovery": ("session", "session-acquisition", ("session",), "login discover"),
     "custody": ("copy", "additive-publication", ("publication", "renumber", "import"), "sync verify renumber"),
     "watchdog": ("watchdog", "watchdog-ownership", ("watchdog",), "watchdog"),
+}
+SOURCE_GROUPS = {
+    "cli": ("capabilities/index", "capabilities/contracts", "capabilities/check*", "capabilities/result", "output"),
+    "local": ("capabilities/health", "capabilities/status", "capabilities/read", "capabilities/result", "sync/import-status"),
+    "library": ("library/*",),
+    "session": ("ntulearn/*", "courses"),
+    "copy": ("sync/*", "ntulearn/*", "atomic", "paths", "placement", "courses"),
+    "watchdog": ("watchdog/*", "atomic", "ntulearn/sign-in"),
 }
 
 
@@ -71,6 +80,7 @@ def profile():
         raise ValueError("Index every npm script exactly once in the feature table")
     if set(schema["subsystems"]) != set(JOURNEYS):
         raise ValueError("Register every NTULearn journey once")
+    sources = {str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.mjs")}
     journeys = set()
     bound = set()
     for name, (driver, skill, flows, commands) in JOURNEYS.items():
@@ -79,7 +89,7 @@ def profile():
         if area["journey"] != f"{VERIFY}/features/{page}.md" or area["behavior"] != [*RECIPE, driver]:
             raise ValueError(f"Wrong feature or driver for {name}")
         filename = owned_file(area["journey"]).name
-        row, sources = next(((cmd, files) for page, cmd, files in index if page == filename), ("", ""))
+        row, entries = next(((cmd, files) for page, cmd, files in index if page == filename), ("", ""))
         if sorted(re.findall(r"`([a-z:-]+)`", row)) != sorted(commands.split()):
             raise ValueError(f"Map {name} to its public commands: {commands}")
         journeys.add(filename)
@@ -99,8 +109,14 @@ def profile():
             raise ValueError(f"Match the important flows for {name}: {', '.join(flows)}")
         binding = owned_file(formal["bindings"]).read_text().splitlines()
         paths = {line[66:] for line in binding if re.fullmatch(r"[0-9a-f]{64}  [^\s]+", line)}
-        routes = set(re.findall(r"`([^`]+)`", sources))
-        required = {suite, formal["skill"], area["journey"], RECIPE[1], *charts.values(), *formal["controls"], *routes}
+        routes = set(re.findall(r"`([^`]+)`", entries))
+        owned = {path for path in sources if any(
+            fnmatchcase(path, f"src/{pattern}.mjs") for pattern in SOURCE_GROUPS[driver]
+        )}
+        required = {suite, formal["skill"], area["journey"], RECIPE[1], *charts.values(),
+                    *formal["controls"], *routes, *owned, "src/cli.mjs", "src/config.mjs"}
+        if driver in ("session", "copy", "watchdog"):
+            required.add(f"{VERIFY}/scripts/campus.mjs")
         if len(paths) != len(binding) or not routes or not required <= paths:
             raise ValueError(f"Bind each {name} entry point and proof input in {formal['bindings']}: {sorted(required - paths)}")
         for path in paths:
@@ -109,7 +125,6 @@ def profile():
     files = {p.name for p in feature_map.parent.glob("*.md") if p != feature_map}
     if sorted(page for page, _, _ in index) != sorted(journeys) or files != journeys:
         raise ValueError("Feature index, journey files and schema coverage differ")
-    sources = {str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.mjs")}
     missing = (sources | {*pointers.values(), RECIPE[1], "repo-schema.json", "package-lock.json"}) - bound
     if missing:
         raise ValueError(f"Bind uncovered sources to their owning suites: {sorted(missing)}")
