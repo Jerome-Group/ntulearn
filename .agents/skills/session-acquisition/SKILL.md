@@ -1,12 +1,22 @@
 ---
 name: session-acquisition
-description: Verify the saved-session startup outcomes and failure cleanup without authenticating.
+description: Check startup cleanup and course pagination with synthetic browser responses.
 ---
 
 # Session acquisition
 
-The suite exercises the [session module](../../../src/ntulearn/session.mjs) with a substituted Chrome context. It covers ready startup, an encoded path refused before launching, failure with confirmed close, and unconfirmed cleanup. The real reader receives two synthetic membership
-pages and refuses a repeated continuation. Dropping the continuation fails
-its native witness. Skipping close fails the native startup witness. This scope leaves real navigation, token reload and SSO outside the fixture.
+Run `bin/ntulearn-agent formal session-discovery` from the checkout root.
+[Source bindings](source.sha256) · [Required controls](controls.json)
 
-Run `node .agents/skills/verify/scripts/flow-proof.mjs session-discovery` and `shasum -a 256 -c .agents/skills/session-acquisition/source.sha256` from the checkout. Use isolated temporary storage. Review observed traces against the source when updating the bound inputs.
+[The suite](../verify/scripts/flow-proof.mjs) checks `openSignedInContext`
+on ready, encoded-path, failed startup and failed cleanup paths.
+`readCollection` runs all 16 two-page graphs with stop, local and external
+continuations. Reject cycles and off-site continuations before another read.
+
+Compare [the chart](session.mmd) with login and discovery in the real CLI.
+[The fixture](../verify/scripts/campus.mjs) replaces Chrome at launch.
+`skip-startup-cleanup` must expose an unsettled browser and
+`discard-membership-pages` must lose the second membership. These probes
+cannot confirm SSO, MFA or a saved session.
+
+Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.

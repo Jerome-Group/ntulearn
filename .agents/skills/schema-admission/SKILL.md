@@ -1,10 +1,21 @@
 ---
 name: schema-admission
-description: Verify NTULearn schema discovery and fail-closed important-flow coverage.
+description: Check command ownership, schema admission and required flow coverage.
 ---
 
-# Schema admission
+# Schema and command ownership
 
-Use for changes to the [schema driver](../../../bin/ntulearn-agent) or [profile](../../../repo-schema.json). The proof invokes the normal schema command on a fresh tracked checkout, admits the source-bound status owner without a chart, then rejects removal of the required renumber chart. It also invokes the ordinary CLI contract check and requires an unindexed npm script to fail command-index parity.
+Run `bin/ntulearn-agent formal cli-and-checks` from the checkout root.
+[Source bindings](source.sha256) · [Required controls](controls.json)
 
-Run `python3 -B .agents/skills/verify/scripts/schema-proof.py` and `shasum -a 256 -c .agents/skills/schema-admission/source.sha256` from the checkout. Use isolated temporary storage. Review observed traces against the source when updating the bound inputs.
+The [admission suite](../verify/scripts/schema-proof.py) copies tracked files,
+then calls the driver, `capabilities` and `check contracts`. Owner-only,
+browser and network classifications must agree for the six live commands.
+The local tools must reach their declared scripts.
+
+Review the rejected variants across all six owners. `offline-runs-live`
+routes status to sync. `missing-owned-binding` removes the session source
+while custody still lists it. Both must fail for those reasons. This checks
+the registered paths and arguments. The other suites exercise their effects.
+
+Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.

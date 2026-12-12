@@ -1,10 +1,22 @@
 ---
 name: local-observations
-description: Verify bounded local status admission, independent of upstream state.
+description: Check private profile modes and the precedence of local receipt and watchdog observations.
 ---
 
 # Local observations
 
-Use for changes to [local observations](../verify/features/local-health-status.md). The suite exhausts four digest verdicts across four age offsets, including the 48-hour boundary and a future timestamp. A source mutation admitting future receipts must fail the native status witness. Upstream completeness and artifact byte verification remain unrun.
+Run `bin/ntulearn-agent formal local-health-status` from the checkout root.
+[Source bindings](source.sha256) · [Required controls](controls.json)
 
-Run `node .agents/skills/verify/scripts/flow-proof.mjs local-health-status` and `shasum -a 256 -c .agents/skills/local-observations/source.sha256` from the checkout. Use isolated temporary storage. Review observed traces against the source when updating the bound inputs.
+In [proveStatus](../verify/scripts/flow-proof.mjs), `localHealth` must accept
+only `0700` across all 512 directory modes and leave session validity unrun.
+`localStatus` combines five receipt states, four verdicts and four ages each
+(320 cases). Failure outranks a blocked observation, which outranks success.
+A future receipt must fail. `future-receipt` removes validation and must
+break that assertion.
+
+The model supplies metadata and a fixed clock. Replay aliases, pipes and
+oversized files through [the CLI](../verify/features/local-health-status.md).
+No check here establishes remote freshness.
+
+Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
