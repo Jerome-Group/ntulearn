@@ -19,7 +19,11 @@
         "skill": ".agents/skills/session-acquisition/SKILL.md",
         "bindings": ".agents/skills/session-acquisition/sources.txt",
         "suite": "test/acquisition.test.ts",
-        "controls": ["checks exact course identity"],
+        "controls": [
+          "checks exact course identity",
+          "rejects lower and fractional content positions",
+          "pins the WebDAV origin"
+        ],
         "chart": ".agents/skills/session-acquisition/session.mmd"
       }
     },

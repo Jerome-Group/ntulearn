@@ -11,5 +11,8 @@ Run `bin/ntulearn-agent formal session-discovery`.
 The session trace covers a sign-in prompt, one transient launch retry and
 failed cleanup after copying two sites. The wrong-course control must reject
 the ID before reading any content. Pagination checks a second page, foreign
-origins and cycles. Playwright's launch boundary is simulated. These checks
-cannot establish a valid account session or today's campus response format.
+origins and cycles. The collection check admits position `-1` and rejects
+lower or fractional positions. The WebDAV check follows a same-path redirect
+in a fresh request context and rejects a second origin change before sending
+the next request. The tests simulate Playwright. They cannot establish a
+valid account session or today's campus response format.
