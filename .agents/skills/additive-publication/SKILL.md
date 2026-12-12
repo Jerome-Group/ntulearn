@@ -24,4 +24,5 @@ changes one payload during the next transfer. Preserve the edit and withhold
 the damaged entry. The [manual pull](../manual-library/SKILL.md) kills a
 writer before and after linking its first PDF. The next pull checks the
 pending digest before accepting the copy. This tests process exit only.
-The fixtures use local files and synthetic responses.
+Check a new MP4 name against the payload and a retained path against
+its recorded edition. The fixtures use local files and synthetic responses.

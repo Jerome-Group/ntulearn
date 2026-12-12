@@ -15,6 +15,12 @@ Restore the record and verify reuse. Stop the writer on each side of the
 first PDF link. Recover the PDF only when its bytes match the pending
 record. An annotation must survive the retry.
 
+In the attached media case, check the player in the HTML file and the
+two external references. Open the private video link on both pulls.
+Expect one local match, no transcript pair and no reader call. Add an
+oversized or deeply nested HTML file. Expect partial coverage with the
+same playable clip. A repeat must reuse all three files.
+
 Open the synthetic index and compare the recording and source hashes with
 `recordings.json`. Follow the Text link for a private clip and the preview
 for a gallery entry without video. Check for spoken times and gap notices

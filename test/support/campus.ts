@@ -38,6 +38,17 @@ if (step === "torn-site" || step === "torn-schedule") {
   });
   syncBuiltinESMExports();
 }
+const limitedAttachment = step === "attached-large" || step === "attached-deep";
+const attached = step === "attached" || limitedAttachment;
+const attachedPlayer =
+  "https://api.sg.kaltura.com/p/123/sp/456/embedIframeJs/uiconf_id/123/partner_id/123?iframeembed=true&entry_id=0_example1";
+const attachmentBody = [
+  '<iframe src="' + attachedPlayer.replaceAll("&", "&amp;") + '"></iframe>',
+  '<iframe src="https://www.youtube-nocookie.com/embed/exampleYT01"></iframe>',
+  '<iframe src="https://www.youtube.com/embed/exampleYT02"></iframe>',
+  '<script>"' + attachedPlayer.replace("0_example1", "0_ignored1") + '"</script>',
+  '<iframe src="' + attachedPlayer.replace("/p/123/", "/admin/123/") + '"></iframe>',
+].join("\n");
 const tutorial = step === "tutorial" || step === "correction";
 const changes = step !== "first" && step !== "tutorial";
 const title = tutorial ? "Tutorial 07 Questions" : "Slides";
@@ -67,6 +78,27 @@ function reply(path: string) {
           contentHandler: "resource/x-bb-folder",
         },
       ],
+    };
+  if (attached && path.endsWith("/contents/folder/children"))
+    return {
+      results: [...(limitedAttachment ? ["Packed.html"] : []), "Overview.html", "Overview"].map(
+        (fileName) => ({
+          id: fileName,
+          title: fileName,
+          position: 0,
+          contentHandler: "resource/x-bb-file",
+          modifiedDate: "2026-01-01T00:00:00Z",
+          contentDetail: {
+            "resource/x-bb-file": {
+              file: {
+                fileName,
+                fileId: fileName,
+                permanentUrl: "/bbcswebdav/" + site + "/" + fileName,
+              },
+            },
+          },
+        }),
+      ),
     };
   if (path.endsWith("/contents/folder/children"))
     return {
@@ -150,19 +182,39 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
       const locator = {
         first: () => locator,
         filter: () => locator,
+        or: () => locator,
         isVisible: async () => false,
         waitFor: async () => {},
         count: async () => 1,
+        evaluateAll: async () => [],
       };
-      return {
+      const frame = {
+        url: () => url,
+        page: () => tab,
+        getByRole: () => locator,
+        locator: (selector: string) =>
+          selector === "video"
+            ? {
+                ...locator,
+                evaluateAll: async () => [
+                  { time: 2, duration: 8, width: 960, height: 540, captions: false },
+                ],
+              }
+            : locator,
+      };
+      const tab = {
         goto: async (address: string) => {
           url = address;
-          trace(new URL(url).pathname);
+          const target = new URL(url);
+          trace(target.hostname === "api.sg.kaltura.com" ? url : target.pathname);
         },
         url: () => url,
         locator: () => locator,
+        frames: () => (attached && url === attachedPlayer ? [frame] : []),
+        waitForTimeout: async () => {},
         close: async () => {},
       };
+      return tab;
     },
     request: {
       get: async (url: string) => {
@@ -184,6 +236,28 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
           ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
+        if (attached && path.startsWith("/bbcswebdav/"))
+          return {
+            status: () => 200,
+            url: () => url,
+            headers: () => ({
+              "content-type": path.endsWith(".html") ? "text/html" : "application/octet-stream",
+            }),
+            dispose: async () => {},
+            body: async () => {
+              if (path.endsWith("/Packed.html"))
+                return Buffer.from(
+                  step === "attached-large"
+                    ? "<p>" + " ".repeat(16 * 1024 * 1024 - 6) + "</p>"
+                    : "<div>".repeat(5000) + "<p>Nested content</p>" + "</div>".repeat(5000),
+                );
+              if (path.endsWith(".html")) return Buffer.from(attachmentBody);
+              return Buffer.from(
+                "000000206674797069736f6d0000020069736f6d69736f32617663316d703431",
+                "hex",
+              );
+            },
+          };
         return {
           status: () => (denied ? 403 : 200),
           ok: () => !denied,

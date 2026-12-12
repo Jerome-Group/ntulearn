@@ -33,12 +33,14 @@ Preserve any local edits before repairing an invalid copy.
 ## Local files
 
 Open the module’s `Media Gallery/Week 1` through `Week 13`. Each Markdown
-lesson links to its TXT and the local video. On the Mac, use **Play local
-video** with the library mounted. The text, math and diagrams travel with
-the module. Drive web preview cannot open a Mac volume. For the private
-collection, open `Recordings.html` at the library root. Its Text links omit
-cue labels even when only captions are available. A caption preview can
-help you find the right lecture while a video remains unavailable.
+lesson links to its TXT and the local video. On the Mac, mount the library
+and choose **Play recording**. Text, math and diagrams travel with the
+module. Drive web preview cannot open a Mac volume.
+
+Open `Recordings.html` at the library root to browse private copies. In a
+private Markdown lesson, choose **Play local video**. Standard clips can
+have just a **Video** link. The **Text** links omit cue labels even when
+only captions are available.
 
 Academic OS owns placement. If only the teaching week is known, its
 Monday is labeled as an estimate. Conflicting dates and recordings without
@@ -56,8 +58,11 @@ invisible in the provider's metadata can escape detection.
 The importer reads course pages, announcements, instructor topics and
 attachments. It leaves grades, submissions and student replies alone.
 It checks gallery pages, course videos, embedded players and recording
-shares. It uses offered downloads and verified originals. Streaming access
-alone leaves the video unresolved.
+shares. It reads verified HTML attachments as text to find supported
+players. If an HTML attachment exceeds 16 MiB or cannot be parsed, the
+report names it and the scan continues with other media. The importer
+uses offered downloads and verified originals. Streaming access alone
+leaves the video unresolved.
 
 ## One lesson per recording
 

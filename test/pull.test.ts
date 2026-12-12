@@ -15,6 +15,8 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.ts";
+import { MANIFEST, manifestSchema } from "../src/evidence.ts";
+import { courseMedia } from "../src/media/embeds.ts";
 import { offeringIndex } from "../src/media/index.ts";
 import { saveText } from "../src/media/library.ts";
 import { filingEvidence } from "../src/pull.ts";
@@ -734,6 +736,115 @@ test("a gallery caption preview omits private cues when no local video is availa
   assert.equal(readFileSync(textPath, "utf8"), raw);
 });
 
+test("a manual pull reads manifest HTML embeds and links the new attached clip privately", (t) => {
+  const { root, entries, run, save } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  save({ visualReader, courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+  const folder = entries[0]!.destination;
+  const clip = "01 Week 1/01 Overview.mp4";
+  for (let i = 0; i < 2; i++) {
+    const { media } = run("attached", 0, "pull", "AB1234").results[0];
+    assert.deepEqual(
+      {
+        embeds: media.embeds,
+        external: media.external,
+        matched: media.matched,
+        ready: media.ready,
+      },
+      { embeds: 1, external: 2, matched: 1, ready: 0 },
+    );
+    const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+    assert.equal(index.match(/href="\.\/01%20Week%201\/01%20Overview\.mp4">Video</g)?.length, 1);
+    assert.doesNotMatch(
+      index,
+      /Still missing a local pair|>Text<|exampleYT|api\.sg\.kaltura|ignored1/,
+    );
+    assert.equal(readFileSync(join(folder, clip)).subarray(4, 8).toString(), "ftyp");
+    assert.equal(run("attached", 0, "verify", "AB1234").sites[0].media.pairs, 0);
+  }
+  const requests = readFileSync(join(root, "requests.txt"), "utf8");
+  assert.equal(requests.match(/\/bbcswebdav\/one\/Overview(?:\.html)?$/gm)?.length, 2);
+  assert.equal(
+    requests.match(/^https:\/\/api\.sg\.kaltura\.com\/.*entry_id=0_example1$/gm)?.length,
+    2,
+  );
+  assert(!existsSync(calls));
+});
+
+for (const mode of ["large", "deep"] as const) {
+  test(`a ${mode} HTML attachment leaves unrelated media readable and reports partial coverage`, async (t) => {
+    const { root, file, entries, run, save } = fixture(t);
+    const tools = join(root, "tools");
+    mkdirSync(tools);
+    mediaFixture(tools);
+    save({ courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+    const folder = entries[0]!.destination;
+    const step = "attached-" + mode;
+    for (const files of [3, 0]) {
+      const result = run(step, 1, "pull", "AB1234").results[0];
+      assert.equal(result.status, "complete");
+      assert.equal(result.verification, "passed");
+      assert.equal(result.media.status, "partial");
+      assert.equal(result.media.unresolved, 1);
+      assert.equal(result.media.embeds, 1);
+      assert.equal(result.media.matched, 1);
+      assert.equal(result.transfers.files, files);
+
+      const report = JSON.parse(readFileSync(join(folder, "recordings.json"), "utf8"));
+      assert.deepEqual(report.errors, [
+        "01 Week 1/01 Packed.html · " +
+          (mode === "large"
+            ? "HTML attachment exceeds the media scan limit."
+            : "Could not read the HTML attachment for media references."),
+      ]);
+      const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+      assert.match(index, /href="\.\/01%20Week%201\/01%20Overview\.mp4">Video</);
+      assert.doesNotMatch(index, /Still missing a local pair/);
+      const verified = run(step, 1, "verify", "AB1234").sites[0];
+      assert.equal(verified.status, "complete");
+      assert.equal(verified.media.status, "partial");
+    }
+
+    const site = (await loadConfig(root, file)).courses[0]!;
+    const manifest = readFileSync(join(folder, MANIFEST));
+    const packed = manifestSchema
+      .parse(JSON.parse(manifest.toString()))
+      .entries.find((item) => item.relativePath.endsWith("/01 Packed.html"));
+    assert(packed);
+    const path = join(folder, packed.relativePath);
+    const bytes = readFileSync(path);
+    assert.equal(sha256(bytes), packed.sha256);
+    if (mode === "large") assert.equal(bytes.length, 16 * 1024 * 1024 + 1);
+    bytes[0] = 0;
+    writeFileSync(path, bytes);
+    await assert.rejects(courseMedia(site, sha256(manifest)), /changed/);
+  });
+}
+
+test("course media rejects a replaced manifest before reading attachment bytes", async (t) => {
+  const { root, file, run, save, entries } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  save({ courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+  run("attached", 0, "pull", "AB1234");
+  const site = (await loadConfig(root, file)).courses[0]!;
+  const path = join(site.destination, MANIFEST);
+  const original = readFileSync(path);
+  writeFileSync(path, original.toString() + " ");
+  await assert.rejects(courseMedia(site, sha256(original)), /matching course manifest/);
+  writeFileSync(path, original);
+  const html = join(site.destination, "01 Week 1", "01 Overview.html");
+  const previous = readFileSync(html, "utf8");
+  writeFileSync(html, previous.replace("0_example1", "0_example2"));
+  await assert.rejects(courseMedia(site, sha256(original)), /source page changed/);
+  writeFileSync(html, previous);
+  assert.equal((await courseMedia(site, sha256(original))).entries[0]?.id, "0_example1");
+});
+
 test("a retained pair can stay private without a model call or a missing-week alert", (t) => {
   const { root, entries, run, save } = fixture(t);
   const tools = join(root, "tools");
@@ -750,6 +861,7 @@ test("a retained pair can stay private without a model call or a missing-week al
   assert(saved.textSha256);
   save({ visualReader, courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
   writeFileSync(join(folder, "Lecture 2.mp4"), "new clip without captions");
+  writeFileSync(join(folder, "Same clip.mp4"), "new clip without captions");
   for (let i = 0; i < 2; i++) {
     run("repeat", 0, "pull", "AB1234");
     const result = report();
@@ -760,6 +872,9 @@ test("a retained pair can stay private without a model call or a missing-week al
     assert.match(visible, /The triangle has base four/);
     assert.doesNotMatch(visible, /^\[\d+:\d\d:\d\d\]/m);
     assert.deepEqual(result.errors, []);
+    const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+    assert.match(index, /href="\.\/Lecture%202\.mp4">Video<\/a><\/div><\/li>/);
+    assert.doesNotMatch(index, /Same%20clip\.mp4/);
     assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].media.pairs, 1);
     assert(!existsSync(calls));
   }

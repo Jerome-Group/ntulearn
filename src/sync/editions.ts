@@ -160,6 +160,23 @@ function restoreLegacyMarkdown(body: Buffer, prior: Edition) {
   return formatted;
 }
 
+function attachmentSuffix(body: Buffer) {
+  if (body.subarray(0, 5).equals(Buffer.from("%PDF-"))) return ".pdf";
+  if (body.length < 20 || body.toString("latin1", 4, 8) !== "ftyp") return "";
+  const size = body.readUInt32BE(0);
+  if (size < 20 || size > Math.min(body.length, 4096) || size % 4 !== 0) return "";
+  let mp4 = false;
+  let video = false;
+  for (let offset = 8; offset < size; offset += 4) {
+    if (offset === 12) continue;
+    const brand = body.toString("latin1", offset, offset + 4);
+    mp4 ||= /^(?:isom|iso[2-9]|mp4[12])$/.test(brand);
+    video ||= /^(?:avc1|av01|hvc1|hev1)$/.test(brand);
+    if (mp4 && video) return ".mp4";
+  }
+  return "";
+}
+
 export async function prepare(
   root: string,
   file: Source,
@@ -194,12 +211,8 @@ export async function prepare(
   );
   const same = await reuse(root, prior, mark);
   if (same) return same;
-  const requested =
-    file.kind === "attachment" &&
-    !extname(file.path) &&
-    body.subarray(0, 5).equals(Buffer.from("%PDF-"))
-      ? file.path + ".pdf"
-      : file.path;
+  const suffix = file.kind === "attachment" && !extname(file.path) ? attachmentSuffix(body) : "";
+  const requested = file.path + suffix;
   const path =
     prior?.relativePath ??
     (past.length || collides || held ? suffixed(requested, id, version) : requested);
