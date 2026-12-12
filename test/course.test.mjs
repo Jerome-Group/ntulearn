@@ -47,8 +47,6 @@ const ITEMS = [
 const AT = "09 Career Pathways Platform/03 Instruction Manual/01 Guide.pdf";
 const QUIZ = "03 ⭐Topic 1_ Knowledge Check Points.md";
 
-// CC0006's Week 1, trimmed to the two children that decide whether a document is written: a quiz
-// NTULearn holds nothing copyable for, and a file whose attachment is its own trace (#20).
 const WEEK_1 = [
   {
     id: "_1_1",
@@ -178,8 +176,6 @@ test("copies raw audio and video attachments, retains player links and skips rep
   ]);
 });
 
-// `item` used to be the whole of a failure's location, and it is `ultraDocumentBody` for every
-// embedded document in a course — so the field meant to find the file named nothing (#21).
 test("says where a failed download came from and where it would have gone", async () => {
   const { result } = await sync(async () => {
     throw new Error("Download failed: HTTP 404");
@@ -196,8 +192,6 @@ test("says where a failed download came from and where it would have gone", asyn
   assert.equal(result.uncopied, 0);
 });
 
-// The quiz at position 2 wrote nothing at all, so the missing `03` beside the file's `05` was the
-// only evidence it had ever been there — which reads as a bug in the numbering (#20, ADR-0006).
 test("writes down an item that would otherwise leave nothing but a gap in the numbering", async () => {
   const { destination, result } = await sync(downloads("ppt"), WEEK_1);
   const written = join(destination, "01 Week 1", QUIZ);
@@ -216,8 +210,6 @@ test("leaves the item whose attachment is already its trace without a document b
   ]);
 });
 
-// A page hidden by a release rule arrives carrying nothing, exactly as an uncopiable item does,
-// and the student's copy of it is the thing ADR-0003 exists to protect.
 test("never writes over a page an earlier run copied", async () => {
   const { destination, result } = await sync(downloads("ppt"), WEEK_1);
   const written = join(destination, "01 Week 1", QUIZ);
@@ -234,15 +226,11 @@ test("never writes over a page an earlier run copied", async () => {
   assert.equal(again.uncopied, 1);
 });
 
-// The largest number in a run's report was the same whether it wrote everything or nothing, which
-// is the number a reader of an unattended run learns to skip (#55).
 test("says what it wrote, not only what the copy holds", async () => {
   const { destination, result } = await sync(downloads("ppt"), WEEK_1);
   const overview = join(destination, "Course.md");
   const quiz = join(destination, "01 Week 1", QUIZ);
 
-  // The course overview and the quiz's document; the folder's own document is empty and the
-  // file's trace is its attachment, so neither is written at all.
   assert.equal(result.markdown, 2);
   assert.equal(result.markdownWritten, 2);
 
@@ -256,18 +244,12 @@ test("says what it wrote, not only what the copy holds", async () => {
     state: { version: 1, courses: {} },
   });
 
-  // Every document's text comes from the course and nothing in the course moved, so a second run
-  // writes none of them. `Course.md` used to be the exception — it stamped the run's own time into
-  // itself — which put a floor of one per course under this number and left it unable to say that
-  // a run changed nothing at all (#57, ADR-0008).
   assert.equal(await readFile(quiz, "utf8"), quizBefore);
   assert.equal(await readFile(overview, "utf8"), overviewBefore);
   assert.equal(again.markdown, 2);
   assert.equal(again.markdownWritten, 0);
 });
 
-// The human-readable time the run happened lives outside the overview it was making unstable. The
-// machine-readable receipt beside it carries the separate health question (ADR-0008, ADR-0015).
 test("records when the run happened in a file of its own, outside the document counts", async () => {
   const { destination, result } = await sync(downloads("ppt"), WEEK_1);
   const stamp = join(destination, "Last synced.md");
@@ -275,15 +257,10 @@ test("records when the run happened in a file of its own, outside the document c
   assert.match(await readFile(stamp, "utf8"), /^# Last synced\n/);
   assert.match(await readFile(stamp, "utf8"), /- Synced: \d{4}-\d\d-\d\dT[\d:.]+Z\n/);
 
-  // The overview and the quiz's document; a stamp is a record of the run rather than a document of
-  // the course, so counting it would put back the floor this record removed.
   assert.equal(result.markdown, 2);
   assert.equal(result.markdownWritten, 2);
 });
 
-// ML0004's seven topics are SCORM packages: no file to fetch, and a launch address NTULearn hands
-// over in a field of its own. The link is the whole of what can be kept, so an item carrying one is
-// a page rather than something there was nothing to copy from (#53).
 test("writes a SCORM topic down as its launch link rather than as nothing to copy", async () => {
   const scorm = [
     {
@@ -320,8 +297,6 @@ test("writes a SCORM topic down as its launch link rather than as nothing to cop
   assert.equal(result.uncopied, 0);
 });
 
-// ADR-0016 supersedes the old correction allowance: a marker proves origin, not whether somebody
-// annotated the document after the run wrote it.
 test("retains an occupied marked stand-in instead of automatically correcting it", async () => {
   const { destination } = await sync(downloads("ppt"), WEEK_1);
   const written = join(destination, "01 Week 1", QUIZ);
@@ -342,10 +317,6 @@ test("retains an occupied marked stand-in instead of automatically correcting it
   assert.match(result.failures[0].error, /retained.*Compare/);
 });
 
-// A read the student may not make yields nothing, and nothing is not the same as "there are none".
-// Overwriting the recorded ids with an empty list would report every announcement as new on the run
-// after the permission comes back, and would call the course cleanly synced while a whole category
-// of it went unread.
 test("keeps what the last run recorded when a category could not be read", async () => {
   const destination = await mkdtemp(join(tmpdir(), "ntulearn-course-"));
   const state = {
@@ -382,13 +353,7 @@ test("keeps what the last run recorded when a category could not be read", async
   assert.deepEqual(result.unread, ["announcements", "conversations"]);
 });
 
-// One item inserted at the top of a course moves every later name by one, and nothing on disk moves
-// with it, because a sync never renames (ADR-0003). The run used to hold a record to the path it
-// would write today, so the whole tail of the course read as changed and was fetched again under
-// its new number — 61 files in one course, with nothing to say which copy was current (#70).
 const REORDERED = WEEK_1.map((item) => ({ ...item, position: item.position + 1 }));
-// The whole of the destination's root once the course has been synced. Asserted rather than the
-// folder alone, because the failure this is watching for is a *second* `Week 1` beside the first.
 const ROOT = [
   "01 Week 1",
   "Course.md",
@@ -411,7 +376,6 @@ test("writes nothing a second time when every number in the course has moved", a
 
   const second = await again(destination, state, REORDERED);
 
-  // The file and the quiz's document, both found under the number they were written with.
   assert.equal(second.renumbered, 2);
   assert.equal(second.downloaded, 0);
   assert.equal(second.skipped, 1);
@@ -420,9 +384,6 @@ test("writes nothing a second time when every number in the course has moved", a
   assert.deepEqual((await readdir(destination)).sort(), ROOT);
 });
 
-// `State` is a cache that costs nothing to delete (`CONTEXT.md`, ADR-0003), so the duplication has
-// to be answered by what is on disk rather than by what a record remembers. Without one the run
-// fetches the bytes again, finds them already there under the earlier number, and writes nothing.
 test("keeps the file where it is when no record says it was ever downloaded", async () => {
   const { destination } = await sync(downloads("ppt"), WEEK_1);
 
@@ -435,7 +396,6 @@ test("keeps the file where it is when no record says it was ever downloaded", as
   assert.deepEqual((await readdir(destination)).sort(), ROOT);
 });
 
-// A revised source takes an identity/digest edition; a new number alone is not the edition name.
 test("changed attachment at an earlier number receives an edition without duplicating the original", async () => {
   const { destination } = await sync(downloads("ppt"), WEEK_1);
   const updated = REORDERED.map((item) =>
@@ -460,10 +420,6 @@ test("changed attachment at an earlier number receives an edition without duplic
   );
 });
 
-// Resolving only the file leaves the folder to be created afresh under its new number, so the run
-// keeps everything it already had in one place and puts everything since in another — a course split
-// across two directories, which is worse than the duplication #70 reported. The folder is resolved
-// first and the name resolved inside it, so a new item joins its siblings.
 test("puts an item the destination has never seen in with its siblings", async () => {
   const added = [
     ...REORDERED,
@@ -493,8 +449,6 @@ test("puts an item the destination has never seen in with its siblings", async (
   assert.deepEqual((await readdir(destination)).sort(), ROOT);
 });
 
-// A record's `relativePath` is where the file is, so the run after a reorder finds it there rather
-// than working the numbering out a second time.
 test("records where the file is rather than the number the course gives it today", async () => {
   const { destination, state } = await sync(downloads("ppt"), WEEK_1);
 
@@ -506,8 +460,6 @@ test("records where the file is rather than the number the course gives it today
   );
 });
 
-// A page the student replaced is theirs, and a reorder does not hand the run a fresh name to write
-// it under: the statement that there was nothing to copy is superseded where the file actually is.
 test("never writes over a page an earlier run copied, at whatever number it now has", async () => {
   const { destination, state } = await sync(downloads("ppt"), WEEK_1);
   const written = join(destination, "01 Week 1", QUIZ);
@@ -519,9 +471,6 @@ test("never writes over a page an earlier run copied, at whatever number it now 
   assert.deepEqual((await readdir(destination)).sort(), ROOT);
 });
 
-// NTULearn's claim about a file is a claim; the `content-type` that came back is what the run
-// actually saw. A cache of a run holds the second, and the first only where they disagree — which
-// is the one moment either is worth reading (#60).
 const CLAIMS_PDF = [
   { ...ITEMS[0] },
   { ...ITEMS[1] },
@@ -548,9 +497,6 @@ test("records the type the download arrived with, not the type NTULearn claimed"
   assert.equal(record.claimedMimeType, "application/pdf");
 });
 
-// The type is no part of what decides whether a file is fetched again, so a record written before
-// this change — one field, holding the claim — still matches and is not downloaded twice
-// (ADR-0003).
 test("does not download again a file whose record was written before the type moved", async () => {
   const { destination, state } = await sync(downloads("pdf"), CLAIMS_PDF);
   const [{ fingerprint, relativePath, bytes, sha256 }] = Object.values(

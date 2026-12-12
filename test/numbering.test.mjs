@@ -23,8 +23,6 @@ function numbering(destination, ...expected) {
   return numberingOf(destination, expected.map(segmentsOf));
 }
 
-// MH2100: one item inserted at the top of the course moved every later name by one, and nothing on
-// disk moved with it (ADR-0003). Ninety-one of its ninety-two "missing" files were this (#67).
 test("finds the file the same name at another number holds", async () => {
   const destination = await destinationHolding("01 Cengage WebAssign.md");
   const found = await numbering(destination, "02 Cengage WebAssign.md").find(
@@ -34,7 +32,6 @@ test("finds the file the same name at another number holds", async () => {
   assert.equal(found, "01 Cengage WebAssign.md");
 });
 
-// A folder's own name carries its position too, so a renumbered folder moves everything beneath it.
 test("finds a file under a folder whose number moved", async () => {
   const destination = await destinationHolding("02 Lecture Slides/04 Week 1.pdf");
   const expected = "03 Lecture Slides/05 Week 1.pdf";
@@ -65,8 +62,6 @@ test("finds nothing in a destination that does not exist", async () => {
   assert.equal(found, null);
 });
 
-// The mask this check has to avoid: a file another expectation is already counting on cannot also
-// stand in for this one, or one course holding a file twice would read as holding it three times.
 test("never stands in a file that is expected under its own name", async () => {
   const destination = await destinationHolding("01 Notes.md");
   const numbers = numbering(destination, "01 Notes.md", "04 Notes.md");
@@ -75,9 +70,6 @@ test("never stands in a file that is expected under its own name", async () => {
   assert.equal(await numbers.find(segmentsOf("04 Notes.md")), null);
 });
 
-// Two items in one folder may share a title, and then the name inside the number identifies
-// nothing. A guess there would call a genuinely absent file present, which is the failure this
-// whole change is about, pointed the other way.
 test("refuses to guess when two expected files share a name", async () => {
   const destination = await destinationHolding("02 Notes.md");
   const numbers = numbering(destination, "03 Notes.md", "07 Notes.md");
@@ -86,8 +78,6 @@ test("refuses to guess when two expected files share a name", async () => {
   assert.equal(await numbers.find(segmentsOf("07 Notes.md")), null);
 });
 
-// A course reordered twice leaves more than one older number, and two scheduled runs are diffed
-// against each other, so the answer may not be whichever the filesystem happened to list first.
 test("names the same older number on every run", async () => {
   const destination = await destinationHolding("05 Notes.md", "02 Notes.md");
   const found = await numbering(destination, "07 Notes.md").find(segmentsOf("07 Notes.md"));
@@ -123,7 +113,6 @@ test("does not take a directory for the file it expects", async () => {
   assert.equal(found, null);
 });
 
-// An announcement is dated rather than numbered, so nothing about it is a number that moved.
 test("says nothing about a name that carries no number", async () => {
   const destination = await destinationHolding("Announcements/2026-08-01 Welcome.md");
   const expected = "Announcements/2026-08-13 Welcome.md";

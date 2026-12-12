@@ -55,8 +55,6 @@ test("yields each attachment with the place it belongs", async () => {
   assert.equal(attachments[0].placement.trail, "Week 1");
 });
 
-// A folder holds children rather than files, and the sync writes none of its own — so counting one
-// would have `verify` waiting forever for a file no run will ever download.
 test("expects nothing of a folder's own body", async () => {
   const folder = withFile(
     {
@@ -79,8 +77,6 @@ test("expects the course overview at the root of the destination", async () => {
   assert.match(first.content, /^# Sustainability\n/);
 });
 
-// PS0002's forty-four recorded lectures are external links: no attachment, so the attachment count
-// is blind to every one of them, and a page naming the link is the whole of what a run writes (#32).
 test("expects a page for an item whose only content is a link out", async () => {
   const found = await expected([
     {
@@ -100,8 +96,6 @@ test("expects a page for an item whose only content is a link out", async () => 
   assert.match(page.content, /https:\/\/kaltura\.example\/one/);
 });
 
-// Expecting one under every folder would invent a gap beneath each bare one, which is the crying
-// wolf ADR-0005 refuses at a larger scale.
 test("expects a folder's own document only where the folder has something to say", async () => {
   const bare = {
     id: "_1_1",
@@ -126,8 +120,6 @@ test("expects a folder's own document only where the folder has something to say
   );
 });
 
-// An item whose attachment is its own trace gets no document beside it, and one with nothing at all
-// gets the document ADR-0006 requires — so what is expected of the two differs by exactly one file.
 test("expects a document for an uncopied item and none for one its attachment speaks for", async () => {
   const found = await expected([
     {

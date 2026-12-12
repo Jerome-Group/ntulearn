@@ -8,9 +8,7 @@ const run = promisify(execFile);
 const OUTPUT_MODULE = new URL("../src/output.mjs", import.meta.url).href;
 const PAYLOAD_BYTES = 4_000_000;
 
-// The regression this holds: `console.log` queues, so a `process.exit` after one drops whatever
-// is still in the pipe's buffer. Only a payload well past that buffer can tell the two apart, so
-// the check has to be a real child process with a real pipe rather than a stubbed stream.
+// Exceed the pipe buffer to expose early exit.
 function writeThenExitImmediately() {
   return `
     import { stdout } from "node:process";

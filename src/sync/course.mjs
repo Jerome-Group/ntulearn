@@ -19,12 +19,8 @@ import { recordSourceEdition } from "./source-provenance.mjs";
 import { resolveSourceEditions } from "./source-editions.mjs";
 import { courseState, newIds } from "./state.mjs";
 
-// Alone here rather than beside the other destination filenames in `expected.mjs`, because that
-// walk is what `verify` holds a destination against and a stamp is no part of what a course is
-// expected to hold (ADR-0008).
 const SYNC_STAMP = "Last synced.md";
 
-// Additive: a run that finds less than the last one leaves the earlier files alone (ADR-0003).
 export async function syncCourse({ client, course, state }) {
   return withImportStatus({
     destination: course.destination,
@@ -56,9 +52,6 @@ async function syncCourseAttempt({ client, course, state }) {
 
   await mkdir(course.destination, { recursive: true });
 
-  // Read whole before written, because where a file belongs is decided among every name the course
-  // expects rather than by that name alone — the sibling `numberingOf` needs and the reason
-  // `verify` walks the same way (ADR-0005).
   let walked = [];
   for await (const expected of expectedFiles({
     client,
@@ -185,9 +178,6 @@ async function syncCourseAttempt({ client, course, state }) {
   }
 
   const syncedAt = new Date().toISOString();
-  // Outside the walk and counted in neither number: the stamp tells a person when the walk finished,
-  // while the import-status wrapper publishes its health for a machine. `state.syncedAt` records the
-  // same moment, but `.data/` is disposable and no part of the copy (ADR-0008, ADR-0015).
   await writeAtomically(safeResolve(course.destination, SYNC_STAMP), syncStamp(syncedAt));
 
   const current = {
@@ -196,10 +186,6 @@ async function syncCourseAttempt({ client, course, state }) {
     syncedAt,
     downloads,
     contentIds: snapshot.items.map((item) => item.id),
-    // A category nobody could read yields the same empty list as a category with nothing in it, and
-    // the two are not the same fact. Recording the empty one would report every announcement as new
-    // on the run after the permission comes back, so an unread category keeps what the last run
-    // recorded — ADR-0003's direction, one level up from the files.
     announcementIds: unread.includes("announcements")
       ? previous.announcementIds
       : snapshot.announcements.map((announcement) => announcement.id),
@@ -219,24 +205,11 @@ async function syncCourseAttempt({ client, course, state }) {
     newContent: newIds(current.contentIds, previous.contentIds).length,
     newAnnouncements: newIds(current.announcementIds, previous.announcementIds).length,
     newConversations: newIds(current.conversationIds, previous.conversationIds).length,
-    // Said only when there is something to say, because a category nobody could read is the one
-    // thing in this result a count cannot show: it looks exactly like a category with nothing in it.
     ...(unread.length ? { unread } : {}),
     ...tally,
   };
 }
 
-// Where a run writes one thing the course expects, and where the destination already holds it. The
-// two are the same name until an item is inserted upstream: a name carries its item's position, so
-// every later name moves by one while nothing on disk moves with it (ADR-0003). `heldAt` is the
-// older file when there is one. A run keeps identical bytes there and reports differing occupied
-// bytes as a manual conflict (ADR-0016). Positive source revisions use exclusive editions
-// instead (ADR-0027); neither case uses a new number as a rescue path.
-//
-// The folder is resolved first and the name resolved inside it, so a file the destination does not
-// hold yet joins its siblings rather than opening a second folder beside them. Resolving only the
-// file would leave a reordered course split across two directories — the old one holding everything
-// that was there and a new one holding everything since.
 async function placeOf(numbering, destination, expected) {
   if (expected.sourcePath)
     return {
@@ -262,9 +235,6 @@ async function placeOf(numbering, destination, expected) {
     : { at: found, target, heldAt: older };
 }
 
-// The directory these segments name, wherever the destination holds it. `resolve` rather than
-// `safeResolve` on that answer: the name came off a listing of the destination itself, so it is
-// already a name on disk rather than anything NTULearn said.
 async function directoryFor(numbering, destination, segments) {
   if (!segments.length) return destination;
   const here = await numbering.directory(segments);
@@ -283,10 +253,6 @@ async function saveAttachment({
   revisionDigest,
 }) {
   const fingerprint = attachmentFingerprint(item, attachment);
-  // A record used to have to name the path this run would write, and the number in that path moves
-  // under it — so an item pushed down the course read as changed and was fetched a second time
-  // beside itself, sixty-one of them in one course (#70, ADR-0009). Actual recorded bytes are the
-  // skip evidence: upstream fileSize can be wrong, and legacy records without bytes are compared.
   const known =
     record?.fingerprint === fingerprint ||
     record?.fingerprint === attachmentFingerprint(item, attachment, { legacy: true });
@@ -322,9 +288,6 @@ async function saveAttachment({
       changed.code = "SOURCE_REVISION_CHANGED";
       throw changed;
     }
-    // An older placement is occupied too. Different bytes require a manual conflict rather than
-    // a second name at today's number (ADR-0016). A positively identified revision already has
-    // its own exclusive placement (ADR-0027).
     const written = await writeWithoutReplacing(place.heldAt ?? place.target, body);
     if (written) {
       tally.downloaded += 1;
@@ -338,12 +301,9 @@ async function saveAttachment({
       relativePath: place.heldAt !== null ? place.at : placement.path,
       bytes: body.length,
       sha256: createHash("sha256").update(body).digest("hex"),
-      // Written, never read: what a run may consult `State` for is ADR-0005's, not this line's.
       ...retainedTypes(downloadedType(attachment, headers)),
     };
   } catch (error) {
-    // Where it was and where it would have gone, because the item's own title is `ultraDocumentBody`
-    // for every embedded document in a course and so names nothing (#21).
     if (error.code === "SYNC_FILE_CONFLICT") tally.publicationConflicts++;
     tally.failures.push({
       ...(error.code ? { code: error.code } : {}),
@@ -352,13 +312,10 @@ async function saveAttachment({
       path: placement.path,
       error: error.message,
     });
-    // No record, so the next run treats this attachment as never downloaded and tries again.
     return null;
   }
 }
 
-// A release-rule read cannot replace an earlier page with a stand-in. Marked stand-ins still go
-// through the byte comparison: the mark identifies their origin, not the absence of user edits.
 async function writeUncopied(place, content, tally, placement) {
   const occupied = place.heldAt ?? place.target;
   if (await isFilePresent(occupied)) {
@@ -368,8 +325,6 @@ async function writeUncopied(place, content, tally, placement) {
   await writeDocument(place, content, tally, placement);
 }
 
-// Counts describe material accepted by this run; a conflicting occupied path is a failure rather
-// than a successful write. ADR-0016 keeps even marked stand-ins once somebody may have annotated them.
 async function writeDocument(place, content, tally, placement, edition = false) {
   if (!content) return;
   try {

@@ -132,10 +132,6 @@ function killProcessGroup(pid) {
   }
 }
 
-// Its own command, run deliberately, because a rename is the one thing a sync will not do — and an
-// unattended run at three in the morning is the worst place for it (ADR-0010). `State` is read for
-// the digests and never written: the next sync finds each file at its new name and corrects the
-// record itself.
 async function renumber(config, key) {
   const { renumberCourse, renumberReport } = await import("./sync/renumber.mjs");
   const state = await readState(config.statePath);
@@ -154,7 +150,6 @@ async function renumber(config, key) {
   return 1;
 }
 
-// One session serves every course asked for, and it is closed whether or not the walk finishes.
 async function eachCourse(config, key, walk) {
   const courses = selectCourses(config.courses, key);
   const { openClient } = await import("./ntulearn/client.mjs");
@@ -380,6 +375,5 @@ const status = await main(process.argv.slice(2)).catch(async (error) => {
   return 1;
 });
 
-// Chrome's persistent profile can leave handles open, so the exit is asked for rather than waited
-// for. Every line above has been flushed by the time this runs.
+// Chrome can keep handles open after close. Flush both streams before exiting.
 process.exit(status);

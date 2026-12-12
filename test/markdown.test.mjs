@@ -149,10 +149,6 @@ test("removes what carries nothing a student wants without a word about it", () 
   assert.equal(htmlToMarkdown('<form action="/x"><input name="q"></form><p>text</p>'), "text");
 });
 
-// The note is a block, so a carrier in the middle of a sentence splits it and leaves the space
-// that preceded it behind. Pinned rather than fixed: an object mid-sentence is not a shape any
-// course here has produced, an inline aside would buy tidier prose by saying less about what is
-// missing, and the trailing space cannot be swept up without taking Turndown's `<br>` with it.
 test("puts the note on its own lines, splitting a sentence that wrapped the object", () => {
   assert.equal(
     htmlToMarkdown('<p>See <iframe src="/x"></iframe> before class.</p>'),
@@ -178,8 +174,6 @@ test("writes a course overview that points back at the source", () => {
   );
 });
 
-// The overview used to stamp the current time into itself, which made it differ from itself on
-// every run and put a permanent floor of one per course under `markdownWritten` (#57, ADR-0008).
 test("writes a course overview that is the same twice for the same course", () => {
   const course = { id: "_1_1", displayId: "AB1234", displayName: "Analysis" };
 
@@ -282,8 +276,6 @@ test("writes down an item there was nothing to copy from", () => {
   );
 });
 
-// The mark is addressed to the next run, and the sentence is how the runs before it are still
-// recognised — a destination written before the mark existed has to stay correctable (#53).
 test("knows its own writing by the mark, and by the sentence that predates it", () => {
   const item = { title: "T", contentHandler: "resource/x-bb-asmt-test-link" };
   assert.equal(isUncopiedDocument(uncopiedDocument(item, "")), true);

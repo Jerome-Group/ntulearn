@@ -1,40 +1,37 @@
 # Import safety
 
-A sync reads upstream and is additive at the destination. The first occupant
-of a path keeps its identity and accepted bytes. Use a distinct identity for
-a new source edition or announcement revision. An occupied course file with
-uncertain ownership is a manual conflict. An attachment skip requires
-evidence of the accepted bytes. A failed or uncopied item stays visible in
-the course ledger. Never infer a course association for an unassociated
-reading. An absent incomplete source needs current ownership and a recorded
-absence before recovery.
+## Protect access
 
-The course walk is the authority for the observed scope. A second read is a
-finding. Verify reads the configured upstream and local destination without
-writing. Keep course artifacts, attempt stamps and destination receipts
-distinct. A fresh receipt states the import result and files it covers.
-A watchdog runs two local checks on its schedule. Inspect its receipt before
-interpreting a successful process exit as a fresh import.
+Use only the student's existing access. Keep the Chrome profile private at
+mode `0700`. Never log cookies or tokens. Convert file URLs with
+`fileURLToPath` so a space cannot silently select another profile.
 
-Only renumber changes existing student paths. It requires an explicit Owner
-run, positively identified owned bytes and protection against concurrent
-edits. For a recorded page use accepted revision bytes. Re-read claims before
-a rename, refuse folder moves and keep the stable home of an existing edition.
-Use the actual [commands](../README.md#commands) and
-[publication model](../.agents/skills/additive-publication/SKILL.md) for evidence.
+If a saved-session read stalls at the identity provider, an agent may recheck
+with `npm run login`. Press Enter only after Courses appears unaided. Hand
+control to the Owner if the page asks for input. Leave first login, MFA and
+live course operations to the Owner.
 
-`.data/chrome-profile` is an authenticated browser profile. Keep it untracked
-at mode 0700. Use a first login only with the Owner, and never print its
-material. After a saved-session read times out at the identity provider,
-`npm run login` can diagnose whether Courses appears unaided. Press Enter
-to close after it does and retry the read. Hand off on a prompt for input.
-Resolve `file:` URLs with `fileURLToPath`; encoded paths can create a second
-profile. Keep `config/courses.json` private and update the tracked example
-and README when its schema changes.
+## Protect the copy
 
-The offline library is a bounded local observation of configured folders.
-It can show source-backed text and local artifacts within its validation
-and read limits. External players remain links. Gallery capture and
-transcript processing are retired. A recording, catalogue metadata and a
-readiness claim have separate evidence. Study workspaces preserve only the
-bounded source context admitted by the library.
+Before recovery, preserve the course tree, state, receipts and provenance
+together. Compare the current upstream identity, destination and accepted
+bytes. A matching title, number or second walk alone cannot establish
+ownership. Never assign an unassociated reading to a course by inference.
+Confirm and record absence before restoring an incomplete source to an empty
+path. If identity or ownership is uncertain, leave the occupant in place.
+
+A prior download, a receipt and a presence count answer different questions.
+Check the [publication bounds](../.agents/skills/additive-publication/SKILL.md)
+before changing filesystem assumptions.
+
+## Recover a rename
+
+1. Stop writers to the affected course. Inspect the reported `claimPath`,
+   the intent, `payload` and both public filenames. A retained claim can
+   coexist with an already restored file.
+2. Save every distinct version. Check the captured bytes and identity
+   against the intent. Another hard link or an open writer can still change
+   the inode. Keep malformed or ambiguous claims for manual review.
+3. Restore only to a vacant name. Verify the recovered bytes and links
+   independently. The Owner removes the private `.ntulearn-renumber-*`
+   claim only after recovery and checks the next report for that course.

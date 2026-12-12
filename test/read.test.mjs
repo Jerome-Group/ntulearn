@@ -15,8 +15,6 @@ test("a session that is not signed in says so, and says to sign in again", () =>
   assert.match(refusal.message, /npm run login/);
 });
 
-// The whole point of the issue: a `403` is the session working correctly and being told no. Sending
-// the run to `npm run login` costs a person at an MFA prompt and fixes nothing.
 test("a forbidden course does not tell anybody to sign in again", () => {
   const refusal = readRefusal({ status: 403, path: CONTENTS });
   assert.doesNotMatch(refusal.message, /npm run login/);
@@ -28,8 +26,6 @@ test("a forbidden course names the course, and says the session is not the probl
   assert.match(refusal.message, /session/i);
 });
 
-// `readCourse` fires four reads at once, so the path in a message is whichever lost the race.
-// Naming the course rather than the path is what makes the failure the same either way.
 test("two forbidden reads of one course refuse identically, whichever rejected first", () => {
   assert.equal(
     readRefusal({ status: 403, path: CONTENTS }).message,
@@ -37,8 +33,6 @@ test("two forbidden reads of one course refuse identically, whichever rejected f
   );
 });
 
-// #66: a course that is merely closed is a fact about the course, and a command may carry it into
-// its report rather than stop on it. Nothing downstream may tell it apart by reading the sentence.
 test("a forbidden course is refused as a course", () => {
   assert.ok(readRefusal({ status: 403, path: CONTENTS }) instanceof CourseRefused);
 });
@@ -53,8 +47,6 @@ test("a forbidden read that is not about a course still refuses", () => {
   assert.doesNotMatch(refusal.message, /npm run login/);
 });
 
-// There is no course to carry into a report and no course to leave out of one, so this is an
-// ordinary failure: whatever is wrong with a read of the signed-in student is wrong with the run.
 test("a forbidden read that is not about a course is not a course refusing", () => {
   assert.ok(!(readRefusal({ status: 403, path: ME }) instanceof CourseRefused));
 });
@@ -69,8 +61,6 @@ test("an optional read is missing when there is nothing there", () => {
   assert.equal(optionalIsMissing(404), true);
 });
 
-// The latent half of the issue: `optional` meant `404` only, so an announcements or conversations
-// read the student may not make took the whole course down with it.
 test("an optional read is missing when the student may not look", () => {
   assert.equal(optionalIsMissing(403), true);
 });

@@ -100,20 +100,16 @@ product work starts in this checkout and uses its own tools and guidance.
 ## Repository-specific instructions
 
 <!-- repository-specific:start -->
-NTULearn reads configured courses through the student's existing access and
-writes to configured destinations. Upstream is read-only. Read
-[import safety](docs/import-safety.md) before changing acquisition or custody.
+Read [import safety](docs/import-safety.md) before changing acquisition or
+custody. NTULearn is read-only upstream. The Owner runs live discovery,
+watchdog, sync, verification and renumbering. Agents may recheck a saved
+session after an identity-provider timeout. Hand over on any sign-in prompt.
 
-The Owner runs live discovery, watchdog, sync, verification, and renumbering.
-Agents may recheck a saved session after an identity-provider timeout. Hand
-over when sign-in requires input. Keep the authenticated browser profile and
-private course configuration out of verification fixtures. Keep browser and
-network dependencies out of the unit suite. Install offline test dependencies
-with `npm ci --ignore-scripts`. Keep course content outside Git. Exercise
-course-folder writes only in a synthetic destination you own.
+Keep student content, configuration and the authenticated profile out of Git
+and fixtures. Write only to synthetic course folders you own. Keep browser
+and network dependencies out of unit tests.
 
-Use [the verification driver](.agents/skills/verify/SKILL.md) and
-`bin/ntulearn-agent features` for offline journeys. Use the
-[additive publication suite](.agents/skills/additive-publication/SKILL.md)
-when changing how bytes reach a course folder.
+Install with `npm ci --ignore-scripts`. Use `bin/ntulearn-agent features` and
+the [offline driver](.agents/skills/verify/SKILL.md). For course file writes,
+run [additive publication](.agents/skills/additive-publication/SKILL.md).
 <!-- repository-specific:end -->

@@ -26,7 +26,6 @@ const TAKEN = "the name it wants is held by something else";
 
 /** @typedef {{kind: "walk-bytes" | "current-page" | "attachment-state", sha256: string, bytes: number}} FileProof */
 
-/** Claim, prove, and exclusively publish one regular inode. Public names are never unlinked. */
 export async function renumberFile({ destination, from, to, proof }) {
   from = resolve(from);
   to = resolve(to);
@@ -153,7 +152,6 @@ async function restore(payload, from) {
   }
 }
 
-/** Discover incomplete claims read-only before any new capture. Never follow descendants or replay intent. */
 export async function renumberRecoveries(destination) {
   const found = [];
   if (!constants.O_NOFOLLOW || !constants.O_NONBLOCK)

@@ -45,8 +45,6 @@ const ITEMS = [
       "resource/x-bb-file": { file: { fileName: "Week 2.pdf", permanentUrl: "/two" } },
     },
   },
-  // PS0002's recorded lectures: a link out, carrying no attachment at all, so the count that only
-  // ever held attachments against the destination was blind to every one of them (#32).
   {
     id: "_4_1",
     parentId: "_1_1",
@@ -172,8 +170,6 @@ for (const [placement, onDisk] of [
   });
 }
 
-// `ML0004-TUT` was fourteen items and no attachments at all, so the whole check was `0 === 0`: it
-// reported complete for a destination that was empty, and would have for one that never existed.
 test("does not call a course complete on the strength of its having no attachments", async () => {
   const items = [
     {
@@ -196,15 +192,12 @@ test("does not call a course complete on the strength of its having no attachmen
   );
 });
 
-// It answers a question about the destination, so it may not change the answer while asking it.
 test("writes nothing to the destination", async () => {
   const destination = await destinationHolding();
   await verify(destination);
   assert.deepEqual(await readdir(destination), []);
 });
 
-// A destination only ever grows (ADR-0003), so what NTULearn has stopped returning is still
-// correctly on disk. `verify` reads only at the paths NTULearn named, and so cannot see it at all.
 test("says nothing about a file NTULearn no longer returns an item for", async () => {
   const destination = await destinationHolding(
     "Course.md",
@@ -219,8 +212,6 @@ test("says nothing about a file NTULearn no longer returns an item for", async (
   assert.deepEqual(result.missing, []);
 });
 
-// MH2100: an item inserted at the top of the course moved every later name by one, and the report
-// called ninety-one files absent that were on disk under the number before (#67).
 test("tells a file whose number moved from one that is not there", async () => {
   const destination = await destinationHolding(
     "Course.md",
@@ -250,9 +241,6 @@ test("tells a file whose number moved from one that is not there", async () => {
   ]);
 });
 
-// The cost of getting this wrong is not only the noise: the remedy a red report prints is
-// `npm run sync`, which downloads every one of them again under its new number — and a destination
-// only grows (ADR-0003), so both copies stay for good.
 test("a course whose numbering moved is complete, and says so", async () => {
   const destination = await destinationHolding(
     "Course.md",
@@ -283,8 +271,6 @@ test("says nothing about numbering that has not moved", async () => {
   assert.ok(!("renumbered" in verifyReport([result])));
 });
 
-// The same vacuity one level down: a category nobody could read hands back the empty list a course
-// with nothing in it hands back, and a count made from that one is complete by expecting nothing.
 test("says when a category the count is made of could not be read", async () => {
   const refused = {
     ...clientReading([]),
@@ -298,8 +284,6 @@ test("says when a category the count is made of could not be read", async () => 
   };
   const result = await verify(await destinationHolding("Course.md"), refused);
 
-  // Conversations are never copied, so a course that would not hand them over is one this command
-  // expected nothing of to begin with.
   assert.deepEqual(result.unread, ["announcements"]);
   assert.equal(result.files, 1);
   assert.deepEqual(result.missing, []);
@@ -320,8 +304,6 @@ test("adds the courses up and says whether the whole of what was asked for is th
   assert.equal(verifyReport([]).complete, true);
 });
 
-// A count is only ever as complete as the walk behind it, and this one's walk is a single read of
-// the course. What it does not reach is part of the answer rather than a caveat on it (#36).
 test("says what the number does not cover", () => {
   const report = verifyReport([]);
 
@@ -333,8 +315,6 @@ const REFUSED = [
   { key: "SLAF01", courseId: "_2694562_1", reason: "NTULearn refused course _2694562_1" },
 ];
 
-// #66: a closed course expects nothing, so it cannot be a row like the others without inventing the
-// zeroes #32 exists to remove — and it is said out loud rather than passed over in silence.
 test("names a course NTULearn would not hand over, without counting it", () => {
   const whole = { files: 49, attachments: 40, documents: 9, present: 49, missing: [] };
   const report = verifyReport([whole], REFUSED);
@@ -345,8 +325,6 @@ test("names a course NTULearn would not hand over, without counting it", () => {
   assert.ok(report.notCovered.some((line) => line.includes("refused")));
 });
 
-// There is no remedy to point at — signing in again opens nothing — and a red that is permanent is
-// a red nobody reads. The report says the course was not read; the exit code stays about the files.
 test("a course NTULearn would not hand over does not make the destination incomplete", () => {
   const whole = { files: 49, attachments: 40, documents: 9, present: 49, missing: [] };
 

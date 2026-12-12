@@ -6,12 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-// `URL.pathname` percent-encodes, and a checkout can live under a path with a space in it.
 const CLI = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
 const STACK_FRAME = /\n\s+at /;
 
-// execFile rejects on a non-zero exit, and the rejection carries the streams. Both outcomes are
-// expected here, so the code is part of what is asserted rather than a reason to throw.
 async function runCli(...args) {
   const root = await mkdtemp(join(tmpdir(), "ntulearn-cli-isolated-"));
   const example = JSON.parse(
@@ -66,10 +63,6 @@ test("prints usage and exits 1 for a command that does not exist", async () => {
   assert.match(stderr, /^Usage: /);
 });
 
-// The regression this holds: every failure used to surface as an unhandled rejection, which
-// prints a stack trace and exits 1 by accident rather than on purpose. What the message says
-// depends on whether this machine has a `config/courses.json` — that it is one line and not a
-// stack trace does not.
 test("reports a failure as one line and no stack trace", async () => {
   const { code, stdout, stderr } = await runCli("sync", "ZZ9999");
   assert.equal(code, 1);
@@ -120,7 +113,6 @@ test("offline usage failures preserve structured output and nonzero exits", asyn
   }
 });
 
-// Only the upstream client is synthetic. The copied CLI, config, mover and reports are production code.
 test("renumber CLI exits 1 and explains folder refusal and retained recovery paths", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "ntulearn-renumber-cli-"));
   t.after(() => rm(root, { recursive: true, force: true }));
