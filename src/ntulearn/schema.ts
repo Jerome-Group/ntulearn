@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Problem } from "../config.ts";
 
 export const idSchema = z
   .string()
@@ -69,7 +70,7 @@ export const itemSchema = z.object({
   id: idSchema,
   parentId: idSchema.nullish(),
   title: name,
-  position: z.number().int().nonnegative().nullish(),
+  position: z.number().int().min(-1).nullish(),
   contentHandler: text,
   contentDetailUrl: text,
   contentDetail: z.record(z.string(), contentDetail.nullish()).nullish(),
@@ -84,8 +85,19 @@ export type Announcement = z.output<typeof announcementSchema>;
 export type Item = z.output<typeof itemSchema>;
 export type Attachment = z.output<typeof attachmentMetadata> & { resourceUrl: string };
 
-export function parseCampus<T>(schema: z.ZodType<T>, value: unknown, category: string): T {
+type CampusCategory =
+  | "user identity"
+  | "course"
+  | "file item"
+  | "collection page"
+  | "collection rows"
+  | "course identity";
+
+export function parseCampus<T>(schema: z.ZodType<T>, value: unknown, category: CampusCategory): T {
   const result = schema.safeParse(value);
-  if (!result.success) throw new Error(`NTULearn returned invalid ${category}.`);
-  return result.data;
+  if (result.success) return result.data;
+  const message = `NTULearn returned invalid ${category}.`;
+  if (category === "collection page" || category === "collection rows")
+    throw new Problem(`${message} Check for an upstream content format change.`);
+  throw new Error(message);
 }
