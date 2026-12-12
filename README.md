@@ -12,7 +12,7 @@ NTULearn is read-only upstream. Every new site starts disconnected.
 | `ntulearn pull AB1234` | Run the same import for one saved site. Use its exact key for a separate tutorial. |
 | `ntulearn status` | See the scheduled roster and the latest manual attempt, current site, transfers, gaps and filing result. |
 | `ntulearn health` | Check private profile permissions and mounted folders without opening Chrome. |
-| `ntulearn verify all` | Check receipts, file hashes, source history and video and transcript pairs offline. |
+| `ntulearn verify all` | Check receipts, file hashes, source history and local video and transcript links offline. |
 
 Repeat the same pull after an interruption or correction. A stopped batch
 checks finished sites against its earlier receipts and bytes before resuming.
@@ -90,7 +90,7 @@ For Academic OS, activate the corresponding semesters and point
 `ntulearn.schedulePath` at the producer’s `latest.json` beside `statePath`.
 Its 06:00 Singapore time run checks the scheduled receipts.
 Only `watchdog` writes the scheduled `latest.json`. A manual pull cannot
-satisfy a scheduled run. Rehearse both paths with the
+satisfy a scheduled run. Pulling a scheduled site again replaces its site\nreceipt. The older scheduled check then reports `different-attempt`.\nRehearse both paths with the
 [isolated pair](.agents/skills/verify/features/manual-library.md).
 
 ## Verification profile

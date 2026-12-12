@@ -7,7 +7,8 @@ The prior edition must remain readable. A replay through the isolated
 scheduled entry point selects only the single opted-in site.
 
 Open the synthetic index and compare the recording and text hashes with
-`recordings.json`. A successful filing needs the expected site identity, a
+`recordings.json`. Move the linked text aside. Verification must fail and
+resuming the pull must recreate the missing copy. A successful filing needs the expected site identity, a
 manual result and a real write. Check the exit code and the gaps.
 
 Use `node scripts/pair.ts "$NEW_ABSOLUTE_DIRECTORY"` to produce first and

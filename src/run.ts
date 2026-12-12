@@ -7,7 +7,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import { type Config, Problem, ready, select, type Site } from "./config.ts";
 import { common, emptyCounts, readSnapshot } from "./evidence.ts";
 import { acquire, type MediaResult, unavailable } from "./media/acquire.ts";
-import { readReport, verifyPairs } from "./media/library.ts";
+import { readReport } from "./media/library.ts";
+import { verifyPublished } from "./media/index.ts";
 import { type CourseSnapshot, openClient } from "./ntulearn/client.ts";
 import { LaunchFailure, SessionRequired } from "./ntulearn/session.ts";
 import { inventory, outcome, type Schedule, setSchedule } from "./schedule.ts";
@@ -132,7 +133,7 @@ async function verifiedRow(site: Site, attemptId: string, row: Outcome | undefin
       row.mediaDigest !== sha256(JSON.stringify(report)) ||
       row.media.status !== report.status ||
       row.media.evidence !== join(site.destination, "recordings.json") ||
-      row.media.ready !== (await verifyPairs(site, report))
+      row.media.ready !== (await verifyPublished(site, report))
     )
       return;
     return { ...row, resumed: true };

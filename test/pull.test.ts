@@ -195,7 +195,7 @@ test("a manual handoff rejects apparent success with a mismatched site or a prev
 });
 
 test("a local recording needs verified text and keeps earlier corrections", (t) => {
-  const { entries, root, run } = fixture(t);
+  const { entries, root, run, libraryRoot } = fixture(t);
   const course = entries[0]!.destination;
   const tools = join(root, "tools");
   mkdirSync(tools);
@@ -251,7 +251,37 @@ test("a local recording needs verified text and keeps earlier corrections", (t) 
   writeFileSync(pair.textPath, corrected);
   const restored = run("first", 0, "verify", "AB1234").sites[0];
   trace.push([changed.status, "restore exact bytes", restored.status]);
+  const file = join(course, "Recordings.html");
+  const revised = readFileSync(file, "utf8");
+  const path = resolve(
+    course,
+    decodeURIComponent(revised.match(/href="([^"]+)">Text</)?.[1] ?? ""),
+  );
+  assert.notEqual(path, resolve(course, transcript));
+  const revisedText = readFileSync(path, "utf8");
+  assert(revisedText.endsWith(corrected));
+  writeFileSync(file, index);
+  assert.equal(run("repeat", 1, "verify", "AB1234").sites[0].status, "invalid");
+  writeFileSync(file, revised);
+  writeFileSync(path, document);
+  const broken = run("repeat", 1, "verify", "AB1234").sites[0];
+  assert.equal(broken.status, "invalid");
+  assert.equal(readFileSync(path, "utf8"), document);
+  trace.push([restored.status, "linked text changed", broken.status]);
+  writeFileSync(path, revisedText);
+  assert.equal(run("interrupt-second", 42, "pull", "all"), null);
+  renameSync(path, path + ".kept");
+  assert.equal(run("repeat", 1, "verify", "AB1234").sites[0].status, "invalid");
+  const resumed = run("repeat", 0, "pull", "all");
+  assert.notEqual(resumed.results[0].resumed, true);
+  assert.equal(readFileSync(path, "utf8"), revisedText);
+  const rebuilt = run("repeat", 0, "verify", "AB1234").sites[0];
+  trace.push([broken.status, "repeat pull", rebuilt.status]);
   checkChart("manual-library", "recording", trace);
+  renameSync(join(libraryRoot, "Recordings.html"), join(libraryRoot, "saved.html"));
+  assert.equal(run("repeat", 1, "verify", "AB1234").sites[0].status, "invalid");
+  run("repeat", 0, "pull", "AB1234");
+  assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].media.pairs, 1);
 });
 
 test("losing the stored history cannot trigger a bulk refetch or a successful filing", (t) => {
@@ -379,7 +409,14 @@ test("only explicit site keys can change the future roster and no roster change 
   assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
   assert.equal(run("first", 0, "watchdog").results.length, 1);
   assert.equal(run("first", 0, "status").due, "complete");
+  const schedule = join(root, "runtime", "latest.json");
+  const prior = readFileSync(schedule);
   assert.equal(run("first", 0, "pull", "AB1234").results[0].key, entries[0]!.key);
+  assert.deepEqual(readFileSync(schedule), prior);
+  assert.equal(run("repeat", 0, "status").sites[1].status, "complete");
+  run("first", 0, "pull", "AB1234-TUT");
+  assert.deepEqual(readFileSync(schedule), prior);
+  assert.equal(run("repeat", 1, "status").sites[1].status, "different-attempt");
   assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
   assert.deepEqual(run("first", 0, "schedule-sites", "off").enabled, []);
   assert.equal(run("first", 0, "status").status, "disconnected");

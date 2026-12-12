@@ -9,6 +9,7 @@ import {
   relativeMediaPath,
   type Recording,
   type Report,
+  verifyPairs,
 } from "./library.ts";
 import type { Capture } from "./provider.ts";
 
@@ -47,13 +48,20 @@ const section = (label: string, content: string[]) =>
       "</ul>"
     : "";
 
+const mark = (body: string) => "<!-- NTULearn " + sha256(body) + " -->\n" + body;
+
+async function readIndex(path: string) {
+  const data = await readBounded(path, 16 * 1024 * 1024);
+  if (!data) return null;
+  const text = data.toString("utf8");
+  if (text !== mark(text.slice(text.indexOf("\n") + 1)))
+    throw new Problem("Preserve the edited copy of Recordings.html before rebuilding the index.");
+  return text;
+}
+
 export async function view(root: string, title: string, body: string) {
   const path = await inside(root, filename);
-  const data = await readBounded(path, 16 * 1024 * 1024);
-  const previous = data?.toString("utf8");
-  const mark = (body: string) => "<!-- NTULearn " + sha256(body) + " -->\n" + body;
-  if (previous && previous !== mark(previous.slice(previous.indexOf("\n") + 1)))
-    throw new Problem("Preserve the edited copy of Recordings.html before rebuilding the index.");
+  const previous = await readIndex(path);
   const html = mark(
     '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>" +
@@ -70,7 +78,15 @@ export async function view(root: string, title: string, body: string) {
   return path;
 }
 
-async function linkedText(site: Site, r: Recording, label: string) {
+async function linkedPair(site: Site, r: Recording) {
+  const label = [
+    r.week ? "Week " + r.week : "Week unknown",
+    r.date || "Session date unknown",
+    r.purpose,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
   const root = site.destination;
   const path = await inside(root, relativeMediaPath(site, r.textPath));
   const text = await readBounded(path, 16 * 1024 * 1024);
@@ -93,8 +109,34 @@ async function linkedText(site: Site, r: Recording, label: string) {
     "Transcript " + sha256(body).slice(0, 16) + ".txt",
   );
   const target = await inside(root, name);
-  await publish(target, body);
-  return target;
+  return {
+    target,
+    body,
+    html: row(r.title, label, link(root, r.videoPath, "Video") + link(root, target, "Text")),
+  };
+}
+
+export async function verifyPublished(site: Site, report: Report, library: string | null = null) {
+  const count = await verifyPairs(site, report);
+  if (!count && (report.status === "refused" || report.status === "failed")) return count;
+  const path = await inside(site.destination, filename);
+  if (library) {
+    const nav = await readIndex(await inside(library, filename));
+    if (!nav?.includes(link(library, path, "Recordings")))
+      throw new Problem("Missing course link in the library index. Repeat the pull.");
+  }
+  const index = await readIndex(path);
+  if (!index) throw new Problem("Missing Recordings.html. Repeat the pull.");
+  for (const item of report.recordings) {
+    const pair = await linkedPair(site, item);
+    const expected = Buffer.from(pair.body);
+    const text = await readBounded(pair.target, expected.length);
+    if (!index.includes(pair.html) || !text?.equals(expected))
+      throw new Problem(
+        "Check the video and transcript linked from Recordings.html. Preserve edits before repeating the pull.",
+      );
+  }
+  return count;
 }
 
 export async function offeringIndex(
@@ -107,20 +149,9 @@ export async function offeringIndex(
   const root = site.destination;
   const pairs = [];
   for (const r of report.recordings) {
-    const label = [
-      r.week ? "Week " + r.week : "Week unknown",
-      r.date || "Session date unknown",
-      r.purpose,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    pairs.push(
-      row(
-        r.title,
-        label,
-        link(root, r.videoPath, "Video") + link(root, await linkedText(site, r, label), "Text"),
-      ),
-    );
+    const pair = await linkedPair(site, r);
+    await publish(pair.target, pair.body);
+    pairs.push(pair.html);
   }
   const other = [],
     excluded = [];
@@ -186,11 +217,11 @@ export async function libraryIndex(config: Config) {
     const term = relative(root, site.destination).split("/").slice(0, -1).join(" · ") || "Other";
     const rows = groups.get(term) ?? [];
     groups.set(term, rows);
-    if (!(await ready(config, site))) {
-      rows.push(row(site.key, "Folder unavailable", ""));
-      continue;
-    }
     try {
+      if (!(await ready(config, site))) {
+        rows.push(row(site.key, "Folder unavailable", ""));
+        continue;
+      }
       const report = await readReport(site);
       const available =
         report && (await readBounded(await inside(site.destination, filename), 16 * 1024 * 1024));

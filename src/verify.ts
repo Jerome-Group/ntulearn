@@ -1,6 +1,7 @@
 import { readdir, lstat } from "node:fs/promises";
 import { join } from "node:path";
-import { readReport, verifyPairs } from "./media/library.ts";
+import { readReport } from "./media/library.ts";
+import { verifyPublished } from "./media/index.ts";
 import { type Config, missing, Problem, ready, select, type Site } from "./config.ts";
 import {
   checkCourseBinding,
@@ -65,7 +66,7 @@ export async function verify(config: Config, key?: string) {
         const media = report
           ? {
               status: report.status,
-              pairs: await verifyPairs(site, report),
+              pairs: await verifyPublished(site, report, config.libraryRoot),
               issues: report.errors.length,
             }
           : config.libraryRoot

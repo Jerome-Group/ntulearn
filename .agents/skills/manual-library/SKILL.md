@@ -11,7 +11,7 @@ Run `bin/ntulearn-agent formal manual-library`.
 The pull trace follows two synthetic sites through interruption, refusal and
 recovery. Corrupting an earlier edition must fail the audit. A preview or a
 tutorial site presented as the lecture site must fail the handoff. The recording
-trace covers a caption repair and an edit to published text. Compare both
+trace checks the corrected body, the visible Text link and the recovered file. Compare both
 charts with the emitted edges. Check the disconnected and future opt-in runs
 separately.
 
