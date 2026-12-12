@@ -1,12 +1,9 @@
 # Offline verification map
 
-`bin/ntulearn-agent feature NAME` shows the route and pass criteria.
-Use `drive NAME` for CLI evidence and `formal NAME` for the corresponding model and controls.
+Run `bin/ntulearn-agent drive NAME` after installation. Omit NAME for all three.
 
-| Driver name | Public npm commands | Source entry points |
+| Journey | Product entry | Evidence |
 | --- | --- | --- |
-| [`cli-and-checks`](cli-checks.md) | `capabilities`, `check`, `check:syntax`, `check:contracts`, `test`, `lint`, `format`, `format:check` | `src/cli.mjs`, `src/capabilities/index.mjs`, `src/capabilities/check.mjs`, `package.json` |
-| [`local-health-status`](local-health-status.md) | `health`, `status` | `src/capabilities/health.mjs`, `src/capabilities/status.mjs`, `src/sync/import-status.mjs` |
-| [`session-discovery`](session-discovery.md) | `login`, `discover` | `src/ntulearn/session.mjs`, `src/ntulearn/client.mjs`, `src/config.mjs` |
-| [`custody`](copy-audit-renumber.md) | `sync`, `verify`, `renumber` | `src/sync/course.mjs`, `src/sync/verify.mjs`, `src/sync/renumber.mjs`, `src/sync/renumber-files.mjs` |
-| [`watchdog`](watchdog.md) | `watchdog` | `src/watchdog/run.mjs`, `src/watchdog/verdict.mjs` |
+| [session-discovery](session-discovery.md) | login, discover | Browser closes, paged membership matches, sign-in stops the run |
+| [custody](custody.md) | sync, verify | Original and revised hashes, site-scoped manifest, refusal and recovery |
+| [watchdog](watchdog.md) | health, watchdog, status | Writer exclusion, morning slot, summary, exit and interrupted-run recovery |

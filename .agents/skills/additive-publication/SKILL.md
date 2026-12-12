@@ -1,49 +1,24 @@
 ---
 name: additive-publication
-description: Check exclusive course-file publication, import recovery and renumber claims with TLC and native probes.
+description: Check exclusive publication, original custody, edition recovery and local verification.
 ---
 
 # Course file custody
 
-Run `bin/ntulearn-agent formal custody` from the checkout root.
-[Source bindings](source.sha256) · [Required controls](controls.json)
+Run `bin/ntulearn-agent formal custody` after [setup](../verify/SKILL.md).
+[Sources](sources.txt) · [Native suite](../../../test/files.test.ts) · [Model](Publication.tla)
 
-Install Java 11+ and run `node .agents/skills/additive-publication/scripts/setup.mjs`
-once for pinned TLA+ tools 1.7.4. Use `TLA2TOOLS_JAR` for an existing jar.
-Inspect the printed `.scratch/formal-additive-*/run.json`, native outcomes,
-staging cleanup, tool versions and TLC traces.
+TLC explores three cooperative writers, two payloads and five initial
+occupants. Replacing a claim must violate `FirstOccupantPreserved`. Truncation
+must violate `SuccessfulBytesComplete`. Check the counterexample traces.
+Compare the [one-writer projection](publication.mmd) with the exclusive
+link, identical retry and conflicting retry. Native races check the winner's
+inode and bytes. Stable parents and exclusive links are required. Crash
+durability and hostile changes during filesystem operations remain outside
+the model.
 
-## Publication
-
-[Publication.tla](Publication.tla) checks three cooperative writers, two
-payloads and one path, initially absent, file A, another file, directory or
-symlink. Preserve the first occupant’s kind, identity and bytes. Every
-successful publication must contain the requested bytes.
-
-| Action | Source operation |
-| --- | --- |
-| Inspect, Read, Reinspect, Reread | `identicalOrAbsent` separates `lstat` and `readFile`. Only ENOENT indicates absence. |
-| Stage | `writeWithoutReplacing` stages privately through `writeAtomically`. |
-| Claim | `link` creates the destination exclusively. EEXIST requires reinspection. |
-| Cleanup | Remove only the writer’s partial. |
-
-Compare [publication outcomes](publication.mmd) with native races and
-occupied paths. `replacement-claim` must violate `FirstOccupantPreserved`
-and replace A’s bytes. `truncation-stage` must violate `SuccessfulBytesComplete`
-and lose the final newline. Inspect [function fingerprints](coverage.json)
-and filesystem import diffs before accepting a source change.
-
-Assume unique staging names, stable parents, normal completion and native
-exclusive links. The model excludes external mutation, crashes, durability,
-liveness and other callers of `writeAtomically`.
-
-## Import and renumber
-
-[The CLI fixture](import.mmd) exercises missing files, unread announcements,
-repeated sync, movement, conflicts and presence after an edit.
-[Renumber](renumber.mmd) checks one proved move, an occupied target and an
-unproved capture. `admit-unproved-bytes` must fail the capture witness.
-These are separate filesystem checks. They leave concurrent same-inode
-writes and live Drive outside the proof.
-
-Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.
+The [import trace](import.mmd) follows a site's accepted copy, refusal,
+unread feed and recovery. The [CLI control](../../../test/import.test.ts)
+must reject same-size edits. A separate [publication probe](../../../test/editions.test.ts)
+changes one payload during the next transfer. Preserve the edit and withhold
+the damaged entry. The fixtures use local files and synthetic responses.

@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { loadConfig } from "../src/config.ts";
+import { locked, runImport } from "../src/run.ts";
+import {
+  health,
+  inventory,
+  morning,
+  outcome,
+  scheduleSchema,
+  status,
+  type Schedule,
+} from "../src/schedule.ts";
+import { demo, start } from "./support/demo.ts";
+import { checkChart } from "./support/flow.ts";
+
+test("no false green across every zero-to-four-site outcome, including refused-only", () => {
+  type Row = Schedule["sites"][number];
+  let cases = 0;
+  function explore(rows: Row[]) {
+    const expected = rows.filter((r) => r.status !== "excluded");
+    const any = expected.some((r) => r.status === "complete");
+    const all = expected.every((r) => r.status === "complete");
+    assert.equal(outcome(rows), !any ? "failed" : all ? "complete" : "partial");
+    cases++;
+    if (rows.length < 4)
+      for (const status of [
+        "excluded",
+        "pending",
+        "complete",
+        "partial",
+        "failed",
+        "refused",
+      ] as const)
+        explore([
+          ...rows,
+          { siteId: String(rows.length), destinationSha256: String(rows.length), status },
+        ]);
+  }
+  explore([]);
+  assert.equal(cases, 1555);
+});
+
+test("Singapore checks use scheduled start, never yesterday's late finish or a future claim", async (t) => {
+  const { root, run, latest } = demo(t);
+  const config = await loadConfig(root, "courses.json");
+  const due = Date.parse("2026-06-10T21:00:00.000Z");
+  const when = (minutes: number) => new Date(due + minutes * 60000);
+  assert.equal(morning(inventory(config), when(29)), "pending");
+  assert.equal(morning(inventory(config), when(30)), "missed");
+  run("first");
+  const complete = latest();
+  const old = { ...complete, startedAt: when(-1).toISOString() };
+  assert.equal(morning(old, when(30)), "missed");
+  assert.equal(morning(complete, when(0)), "future");
+  assert.equal(morning({ ...complete, finishedAt: when(5).toISOString() }, when(2)), "future");
+  assert.equal(morning(complete, when(3)), "complete");
+  assert.equal(morning(complete, when(1441)), "pending");
+  assert.equal(morning(complete, when(1470)), "missed");
+  run("repeat", 0, undefined, when(42).toISOString());
+  assert.match(run("repeat", 0, ["status"], when(43).toISOString()), /catch-up/);
+  assert.equal(
+    (await status({ ...config, courses: config.courses.slice(1) }, when(43))).due,
+    "configuration-changed",
+  );
+  assert(!scheduleSchema.safeParse({ ...complete, sites: [] }).success);
+});
+
+test("manual ownership skips the watchdog, a second watchdog cannot overwrite, manual success cannot refresh it", async (t) => {
+  const { root, run, latest } = demo(t);
+  await locked(join(root, "profile"), async () => {
+    assert.match(run("first", 1), /Another run/);
+    assert.equal(latest().status, "skipped");
+  });
+  const skipped = latest().status;
+  run("first");
+  const prior = latest();
+  await locked(join(root, "runtime"), async () => {
+    assert.match(run("repeat", 75), /skipped/);
+    assert.deepEqual(latest(), prior);
+  });
+  const settled = latest().status;
+  run("revised", 0, ["sync", "AB1234"]);
+  assert.deepEqual(latest(), prior);
+  assert.match(run("repeat", 1, ["status"]), /different-attempt/);
+  const report = await status(await loadConfig(root, "courses.json"), new Date(start));
+  checkChart("watchdog-ownership", "watchdog", [
+    ["unrun", "manual writer", skipped],
+    [skipped, "scheduled retry", prior.status],
+    [prior.status, "second watchdog blocked", settled],
+    [settled, "manual sync", report.sites[0]?.status ?? "missing"],
+  ]);
+  assert.match(run("repeat", 1, ["sync", "CD5678"]), /excluded/);
+});
+
+test("killed writer leaves running evidence until a fresh retry acquires both locks", (t) => {
+  const { run, latest, receipt } = demo(t);
+  run("first");
+  run("interrupted", 42);
+  assert.equal(latest().status, "running");
+  assert.equal(receipt().status, "running");
+  assert.equal(receipt().lastSuccessfulAt, start);
+  assert.equal(latest().attemptId, receipt().attemptId);
+  assert.match(run("repeat", 1, ["status"], "2026-06-10T21:31:00.000Z"), /interrupted/);
+  run("recovered", 0, undefined, "2026-06-10T21:32:00.000Z");
+  assert.match(run("repeat", 0, ["status"], "2026-06-10T21:33:00.000Z"), /catch-up/);
+});
+
+test("no work and missing mount stay visible without opening the browser", async (t) => {
+  const { root, latest } = demo(t);
+  const config = await loadConfig(root, "courses.json");
+  for (const invalid of [
+    { ...config, courses: [] },
+    { ...config, courses: config.courses.map((c) => ({ ...c, enabled: false })) },
+    { ...config, driveMountPath: join(root, "not-mounted") },
+  ]) {
+    const result = await runImport(invalid, true);
+    assert.equal(result.ok, false);
+    assert.equal(latest().status, "failed");
+    assert.equal(latest().sites.length, invalid.courses.length);
+    assert(!existsSync(join(root, "not-mounted")));
+  }
+  const configPath = join(root, "courses.json");
+  const text = readFileSync(configPath, "utf8");
+  const [one, two] = config.courses;
+  assert(one && two);
+  for (const invalid of [
+    text.replace(two.destination, one.destination + "/nested"),
+    text.replace(two.courseId, one.courseId),
+    text.replace('"enabled":true', '"enabled":"false"'),
+  ]) {
+    writeFileSync(configPath, invalid);
+    await assert.rejects(loadConfig(root, "courses.json"));
+  }
+});
+
+test("old schedules are unverified and a regular file cannot be a mirror", async (t) => {
+  const { root, run } = demo(t);
+  const config = await loadConfig(root, "courses.json");
+  writeFileSync(
+    join(root, "runtime/latest.json"),
+    JSON.stringify({ timestamp: start, verdict: "green", runLog: "last" }),
+  );
+  assert.match(run("first", 1, ["status"]), /Legacy schedule/);
+  const target = join(root, "Modules/occupied");
+  writeFileSync(target, "original");
+  const [one] = config.courses;
+  assert(one);
+  const check = await health({ ...config, courses: [{ ...one, destination: target }] });
+  assert.equal(check.ok, false);
+  assert.equal(check.sites[0]?.status, "unavailable");
+});
+
+test("timeout closes the owned browser once and settles a failed attempt before reuse", (t) => {
+  const { run, latest, receipt, requests } = demo(t);
+  assert.match(run("timeout", 1), /timed out/);
+  assert.deepEqual(requests(), ["open", "/learn/api/v1/courses/one", "close"]);
+  assert.equal(receipt().status, "failed");
+  assert.equal(latest().status, "failed");
+  assert.deepEqual(
+    latest().sites.map((s) => s.status),
+    ["failed", "pending", "excluded"],
+  );
+  run("first", 0, undefined, "2026-06-10T21:22:00.000Z");
+  assert.equal(latest().status, "complete");
+});

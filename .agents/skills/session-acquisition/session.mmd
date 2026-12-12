@@ -1,12 +1,4 @@
 stateDiagram-v2
-    Request --> Opening
-    Request --> Refused
-    Opening --> Ready
-    Opening --> Closed
-    Opening --> Unconfirmed
-    Ready --> ReadingMemberships
-    ReadingMemberships --> Courses
-    ReadingMemberships --> PaginationRefused
-    Login --> Opening
-    Courses --> Closed
-    PaginationRefused --> Closed
+  unrun --> failed: sign in required
+  failed --> complete: transient launch retry
+  complete --> failed: cleanup failed

@@ -24,7 +24,10 @@ A prior download, a receipt and a presence count answer different questions.
 Check the [publication bounds](../.agents/skills/additive-publication/SKILL.md)
 before changing filesystem assumptions.
 
-## Recover a rename
+## Recover a legacy rename
+
+New imports pin existing placements. Use this procedure only for a retained
+claim from the retired renumber command.
 
 1. Stop writers to the affected course. Inspect the reported `claimPath`,
    the intent, `payload` and both public filenames. A retained claim can

@@ -102,7 +102,7 @@ product work starts in this checkout and uses its own tools and guidance.
 <!-- repository-specific:start -->
 Read [import safety](docs/import-safety.md) before changing acquisition or
 custody. NTULearn is read-only upstream. The Owner runs live discovery,
-watchdog, sync, verification and renumbering. Agents may recheck a saved
+watchdog and sync. Agents may recheck a saved
 session after an identity-provider timeout. Hand over on any sign-in prompt.
 
 Keep student content, configuration and the authenticated profile out of Git

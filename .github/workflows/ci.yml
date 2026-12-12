@@ -23,9 +23,12 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/check-secrets.sh "$BASE..$HEAD"
+        run: |
+          set -o pipefail
+          git --no-replace-objects show "$BASE:scripts/check-secrets.sh" |
+            sh -s -- "$BASE..$HEAD"
 
-      - name: Check protected template and offline contracts
+      - name: Check the protected template
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -33,7 +36,6 @@ jobs:
           set -o pipefail
           git --no-replace-objects show "$BASE:bin/check-template" |
             python3 -IB - --base "$BASE" --head "$HEAD"
-          node src/cli.mjs check contracts
 
   code:
     runs-on: ubuntu-latest
@@ -50,19 +52,4 @@ jobs:
 
       - run: npm ci --ignore-scripts
 
-      - run: npm run check -- --evidence .scratch/check-evidence-ci
-
-      - name: Replay offline journeys and subsystem controls
-        run: |
-          bin/ntulearn-agent drive
-          node .agents/skills/additive-publication/scripts/setup.mjs
-          bin/ntulearn-agent formal
-
-      - name: Show failed verification evidence
-        if: failure()
-        run: |
-          if [ -d .scratch ]; then
-            find .scratch -maxdepth 3 -type f \
-              \( -path '.scratch/check-evidence-ci/*.log' -o -path '.scratch/check-evidence-ci/*.invocation.json' -o -path '.scratch/verify-*/*.json' -o -path '.scratch/formal-additive-*/*.json' -o -path '.scratch/formal-additive-*/*/tlc.log' \) \
-              -print -exec cat {} \;
-          fi
+      - run: npm run check

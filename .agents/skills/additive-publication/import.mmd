@@ -1,7 +1,5 @@
 stateDiagram-v2
-    Configured --> Missing
-    Missing --> partial
-    partial --> complete
-    complete --> Renumbered
-    Renumbered --> EditRetained
-    EditRetained --> Present
+  missing --> complete: first
+  complete --> refused: denied
+  refused --> partial: unread
+  partial --> complete: recovery
