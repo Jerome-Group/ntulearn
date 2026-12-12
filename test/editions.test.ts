@@ -20,6 +20,45 @@ const slides = {
   attachment: { id: "one", resourceUrl: "/bbcswebdav/one" },
 };
 
+test("new MP4 copies receive a suffix without changing ambiguous or recorded paths", async (t) => {
+  const { mirror } = demo(t);
+  const root = mirror();
+  const video = { ...slides, path: "01 Clip" };
+  const bytes = Buffer.from(
+    "000000206674797069736f6d0000020069736f6d69736f32617663316d703431",
+    "hex",
+  );
+  const legacy = { ...video, path: "02 Legacy Clip" };
+  const fixedName = { ...video, path: "03 Explicit.m4v" };
+  const ambiguous = { ...video, path: "04 Unidentified" };
+  const generic = Buffer.from("000000146674797069736f6d0000020069736f6d", "hex");
+  const legacyHash = sha256("legacy clip");
+  const hash = sha256(bytes);
+  await writeFile(join(root, legacy.path), bytes);
+  const old = {
+    kind: "attachment" as const,
+    sourceIdentity: legacyHash,
+    version: hash,
+    sha256: hash,
+    bytes: bytes.length,
+    relativePath: legacy.path,
+  };
+  await remember(root, old, legacy.path, sha256("initial fingerprint"));
+  const retained = await prepare(root, legacy, legacyHash, false, async () => bytes);
+  assert.equal(retained.created, false);
+  assert.deepEqual(retained.entry, old);
+  assert.deepEqual(await readFile(join(root, old.relativePath)), bytes);
+  for (const [source, body, expected] of [
+    [video, bytes, video.path + ".mp4"],
+    [fixedName, bytes, fixedName.path],
+    [ambiguous, generic, ambiguous.path],
+  ] as const) {
+    const item = await prepare(root, source, sha256(source.path), false, async () => body);
+    assert.equal(item.entry.relativePath, expected);
+    assert.deepEqual(await readFile(join(root, expected)), body);
+  }
+});
+
 test("identity is independent of filename and bytes, unstable references require fresh evidence", async (t) => {
   const { mirror } = demo(t);
   const root = mirror();

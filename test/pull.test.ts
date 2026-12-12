@@ -734,6 +734,44 @@ test("a gallery caption preview omits private cues when no local video is availa
   assert.equal(readFileSync(textPath, "utf8"), raw);
 });
 
+test("a manual pull reads manifest HTML embeds and links the new attached clip privately", (t) => {
+  const { root, entries, run, save } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  save({ visualReader, courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+  const folder = entries[0]!.destination;
+  const clip = "01 Week 1/01 Overview.mp4";
+  for (let i = 0; i < 2; i++) {
+    const { media } = run("attached", 0, "pull", "AB1234").results[0];
+    assert.deepEqual(
+      {
+        embeds: media.embeds,
+        external: media.external,
+        matched: media.matched,
+        ready: media.ready,
+      },
+      { embeds: 1, external: 2, matched: 1, ready: 0 },
+    );
+    const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+    assert.equal(index.match(/href="\.\/01%20Week%201\/01%20Overview\.mp4">Video</g)?.length, 1);
+    assert.doesNotMatch(
+      index,
+      /Still missing a local pair|>Text<|exampleYT|api\.sg\.kaltura|ignored1/,
+    );
+    assert.equal(readFileSync(join(folder, clip)).subarray(4, 8).toString(), "ftyp");
+    assert.equal(run("attached", 0, "verify", "AB1234").sites[0].media.pairs, 0);
+  }
+  const requests = readFileSync(join(root, "requests.txt"), "utf8");
+  assert.equal(requests.match(/\/bbcswebdav\/one\/Overview(?:\.html)?$/gm)?.length, 2);
+  assert.equal(
+    requests.match(/^https:\/\/api\.sg\.kaltura\.com\/.*entry_id=0_example1$/gm)?.length,
+    2,
+  );
+  assert(!existsSync(calls));
+});
+
 test("a retained pair can stay private without a model call or a missing-week alert", (t) => {
   const { root, entries, run, save } = fixture(t);
   const tools = join(root, "tools");
@@ -750,6 +788,7 @@ test("a retained pair can stay private without a model call or a missing-week al
   assert(saved.textSha256);
   save({ visualReader, courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
   writeFileSync(join(folder, "Lecture 2.mp4"), "new clip without captions");
+  writeFileSync(join(folder, "Same clip.mp4"), "new clip without captions");
   for (let i = 0; i < 2; i++) {
     run("repeat", 0, "pull", "AB1234");
     const result = report();
@@ -760,6 +799,9 @@ test("a retained pair can stay private without a model call or a missing-week al
     assert.match(visible, /The triangle has base four/);
     assert.doesNotMatch(visible, /^\[\d+:\d\d:\d\d\]/m);
     assert.deepEqual(result.errors, []);
+    const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+    assert.match(index, /href="\.\/Lecture%202\.mp4">Video<\/a><\/div><\/li>/);
+    assert.doesNotMatch(index, /Same%20clip\.mp4/);
     assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].media.pairs, 1);
     assert(!existsSync(calls));
   }
