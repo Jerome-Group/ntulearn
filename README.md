@@ -61,9 +61,14 @@ alone leaves the video unresolved.
 With `visualReader` configured, a manual pull automatically reads the board
 in lectures, tutorials, reviews and related teaching videos. It selects
 frames across the recording and sends them with nearby captions to the
-configured model. The result interleaves quoted speech with visible steps,
-TeX and selected crops. Brief changes can fall between frames. Check an
-unclear symbol against the video at the section time.
+configured model. The lesson pairs quoted speech with the visible steps
+and selected diagrams. The Markdown and linked TXT omit timestamps.
+Private cues align the speech with the board. Brief changes between
+sampled frames may be missing.
+
+Use a Markdown editor with math enabled. Inline expressions use `$...$`.
+Display equations use `$$` on separate lines. An exercise label belongs
+in the following paragraph so it stays visible beside the question.
 
 The importer uses supplied captions, including uncertain words. It marks
 long gaps and runs local speech recognition only when text is absent.

@@ -224,7 +224,7 @@ async function record(
     text = result.text;
     method = "Local speech recognition (English).";
   }
-  const { textPath, textSha256 } = await saveText(folder, text);
+  const savedText = await saveText(folder, text);
   if ((await inspectFile(path))?.sha256 !== digest)
     throw new Problem("Recording changed during transcription.");
 
@@ -241,16 +241,13 @@ async function record(
     return {
       ...identity,
       notes: evidence.notes + " Visual transcript.",
-      textPath,
-      textSha256,
       ...lesson,
     };
   }
   return {
     ...identity,
     notes: [evidence.notes, method].filter(Boolean).join(" "),
-    textPath,
-    textSha256,
+    ...savedText,
   };
 }
 

@@ -16,7 +16,10 @@ tutorial site presented as the lecture site must fail the handoff. The recording
 trace checks the corrected body, the visible Text link and the recovered file.
 The lesson trace stops after writing the Markdown. Repeat the pull, change
 the captions and run an isolated schedule. Expect one reading in total.
-The figure edit and lost receipt must fail until the exact bytes return.
+Check the private cue, the Markdown and TXT without timestamps, and the math
+before the next exercise.
+An edited figure, lost receipt or missing timing source must fail
+until the exact bytes return.
 Compare all three charts with the emitted edges. A retained non-class pair
 must remain verifiable without entering the filing list.
 

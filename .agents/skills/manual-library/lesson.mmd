@@ -6,3 +6,5 @@ stateDiagram-v2
   invalid --> complete: restore exact image
   complete --> invalid: receipt missing
   invalid --> complete: restore receipt
+  complete --> invalid: timing source missing
+  invalid --> complete: restore timing source
