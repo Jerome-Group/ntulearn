@@ -28,6 +28,8 @@ Compare all three charts with the emitted edges. A retained non-class pair
 must remain verifiable without entering the filing list. Both private Text
 links and caption previews must omit cue labels. A repeat must preserve
 the original speech file and refuse to replace an edited preview.
+Follow a standard clip from an HTML attachment to its local video.
+Repeating the pull must keep one Video link and skip transcription.
 
 The suite substitutes the campus and media commands. Verify account access,
 the download controls, decoded audio and video, and the final weekly link in

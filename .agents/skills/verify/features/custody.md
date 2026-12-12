@@ -3,7 +3,8 @@
 The agent runs `npm run pull -- KEY`. Check the result locally with
 `npm run verify -- KEY`. Replay with `bin/ntulearn-agent drive custody`.
 A same-length edit to a manifest entry must survive and fail verification. Inspect the previous
-and current files, the receipt and the manifest.
+and current files, the receipt and the manifest. Check the suffix for a new
+extensionless MP4. Keep ambiguous bytes and prior paths unchanged.
 
 ## Replay with a consumer
 
