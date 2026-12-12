@@ -90,14 +90,15 @@ def check_schema(checkout):
     print("CONTROL substituted-skill-inputs")
     binding = checkout / areas["session-discovery"]["formal"]["bindings"]
     original = binding.read_text()
-    binding.write_text("".join(line for line in original.splitlines(True) if not line.endswith("  src/ntulearn/session.mjs\n")))
     path.write_text(json.dumps(admitted))
-    try:
-        validate()
-    except ValueError as error:
-        require("Bind each session-discovery" in str(error) and "src/ntulearn/session.mjs" in str(error), str(error))
-    else:
-        raise RuntimeError("Custody coverage cannot replace a missing session binding")
+    for source in ("src/ntulearn/session.mjs", "src/ntulearn/collections.mjs"):
+        binding.write_text("".join(line for line in original.splitlines(True) if not line.endswith(f"  {source}\n")))
+        try:
+            validate()
+        except ValueError as error:
+            require("Bind each session-discovery" in str(error) and source in str(error), str(error))
+        else:
+            raise RuntimeError(f"Custody coverage cannot replace a missing session binding for {source}")
     binding.write_text(original)
     print("CONTROL missing-owned-binding")
     del areas["custody"]["formal"]["charts"]["renumber"]

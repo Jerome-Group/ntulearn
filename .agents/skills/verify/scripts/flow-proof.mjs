@@ -852,6 +852,7 @@ async function proveWatchdog() {
   const site = await campus();
   const { data: current } = await site.run("watchdog");
   const currentRun = await readWatchdogRun(site.state, current);
+  assert.equal(currentRun.timeoutMs, 1_200_000, "default attempt budget in the locked run");
   assert.equal(currentRun.attempts, 1);
   assert.equal(currentRun.verify.report.complete, true);
   observe(

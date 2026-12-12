@@ -326,6 +326,7 @@ async function observeWatchdog(digest, record, root) {
   assert.equal(log.startedAt, digest.timestamp);
   assert.equal(log.finishedAt, digest.timestamp);
   assert.deepEqual(log.verdict, { verdict: digest.verdict, message: digest.message });
+  assert.equal(log.timeoutMs, 1_200_000, "default attempt budget in the refusal log");
   assert.equal(log.attempts, 0);
   assert.deepEqual(log.attemptResults, []);
   assert.equal(log.sync, null);
