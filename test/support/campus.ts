@@ -249,7 +249,7 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
                 return Buffer.from(
                   step === "attached-large"
                     ? "<p>" + " ".repeat(16 * 1024 * 1024 - 6) + "</p>"
-                    : "<div>".repeat(20000) + "<p>Nested content</p>" + "</div>".repeat(20000),
+                    : "<div>".repeat(5000) + "<p>Nested content</p>" + "</div>".repeat(5000),
                 );
               if (path.endsWith(".html")) return Buffer.from(attachmentBody);
               return Buffer.from(

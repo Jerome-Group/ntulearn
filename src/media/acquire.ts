@@ -200,11 +200,16 @@ export async function acquire(
     receipt.attemptId !== attempt
   )
     throw new Problem("Refresh source evidence before inspecting recordings.");
-  const report: Report = { siteId: site.siteId, status: "complete", recordings: [], errors: [] };
   const metrics = summary(site);
   const local = [];
   for await (const source of localVideos(site.destination)) local.push(source);
-  const { entries, references } = await courseMedia(site, receipt.manifestSha256);
+  const { entries, references, issues } = await courseMedia(site, receipt.manifestSha256);
+  const report: Report = {
+    siteId: site.siteId,
+    status: "complete",
+    recordings: [],
+    errors: issues,
+  };
   metrics.shares = entries.filter((e) => e.provider).length;
   metrics.embeds = entries.length - metrics.shares;
   metrics.external = references;

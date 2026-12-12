@@ -4,10 +4,12 @@ import { htmlToMarkdown, withoutEmbedNoteSuffix } from "../sync/markdown.ts";
 import type { CourseSnapshot } from "../ntulearn/client.ts";
 import { basename, extname } from "node:path";
 import type { Site } from "../config.ts";
-import { MANIFEST, manifestSchema, MAX_MANIFEST } from "../evidence.ts";
+import { checkBytes, MANIFEST, manifestSchema, MAX_MANIFEST } from "../evidence.ts";
 import { inside, readBounded, sha256 } from "../sync/files.ts";
 import { isPlayerHost, mediaUrl } from "./gallery.ts";
 import { Problem } from "../config.ts";
+
+const mediaPageLimit = 16 * 1024 * 1024;
 
 export function embeddedLinks(body: string) {
   const links = new Map<string, { id: string; url: string }>();
@@ -129,18 +131,35 @@ export async function courseMedia(site: Site, manifestSha256: string) {
   if (manifest.siteId !== site.siteId) throw new Problem("Review the media manifest site.");
   const entries = new Map<string, Embed>(),
     references = new Set<string>();
+  const issues: string[] = [];
   for (const item of manifest.entries) {
     const attachment = item.kind === "attachment";
     const extension = extname(item.relativePath);
     if (attachment && !/^\.(?:html?|xhtml)$/i.test(extension)) continue;
+    if (attachment && item.bytes > mediaPageLimit) {
+      await checkBytes(site.destination, item);
+      issues.push(item.relativePath + " · HTML attachment exceeds the media scan limit.");
+      continue;
+    }
     const data = await readBounded(
       await inside(site.destination, item.relativePath),
-      16 * 1024 * 1024,
+      mediaPageLimit,
     );
     if (!data || data.length !== item.bytes || sha256(data) !== item.sha256)
       throw new Problem("The source page changed. Check the embedded references.");
     const raw = data.toString("utf8");
-    const content = withoutEmbedNoteSuffix(attachment ? htmlToMarkdown(raw) : raw);
+    let rendered = raw;
+    if (attachment) {
+      try {
+        rendered = htmlToMarkdown(raw);
+      } catch {
+        issues.push(
+          item.relativePath + " · Could not read the HTML attachment for media references.",
+        );
+        continue;
+      }
+    }
+    const content = withoutEmbedNoteSuffix(rendered);
     const title = attachment
       ? basename(item.relativePath, extension).replace(/^\d+\s+/, "")
       : raw
@@ -161,5 +180,5 @@ export async function courseMedia(site: Site, manifestSha256: string) {
     ))
       references.add(match[1]!);
   }
-  return { entries: [...entries.values()], references: references.size };
+  return { entries: [...entries.values()], references: references.size, issues };
 }
