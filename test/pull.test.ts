@@ -15,6 +15,8 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.ts";
+import { offeringIndex } from "../src/media/index.ts";
+import { saveText } from "../src/media/library.ts";
 import { filingEvidence } from "../src/pull.ts";
 import { sha256 } from "../src/sync/files.ts";
 import { checkChart } from "./support/flow.ts";
@@ -228,9 +230,9 @@ test("a local recording needs verified text and keeps earlier corrections", (t) 
   assert.equal(received.recordings[0].date, "2026-08-11");
   const index = readFileSync(join(course, "Recordings.html"), "utf8");
   assert(index.includes("Week%201%20Tutorial%202026-08-11.mp4"));
-  const transcript = decodeURIComponent(index.match(/href="([^"]+)">Text</)?.[1] ?? "");
+  const transcript = linkedText(course);
   assert(transcript.endsWith(".txt"));
-  const document = readFileSync(resolve(course, transcript), "utf8");
+  const document = readFileSync(transcript, "utf8");
   const uri = document.match(/^Video: (file:.+)$/m)?.[1];
   assert(uri);
   assert.equal(fileURLToPath(uri), name + ".mp4");
@@ -255,11 +257,8 @@ test("a local recording needs verified text and keeps earlier corrections", (t) 
   trace.push([changed.status, "restore exact bytes", restored.status]);
   const file = join(course, "Recordings.html");
   const revised = readFileSync(file, "utf8");
-  const path = resolve(
-    course,
-    decodeURIComponent(revised.match(/href="([^"]+)">Text</)?.[1] ?? ""),
-  );
-  assert.notEqual(path, resolve(course, transcript));
+  const path = linkedText(course);
+  assert.notEqual(path, transcript);
   const revisedText = readFileSync(path, "utf8");
   assert(revisedText.endsWith(corrected));
   writeFileSync(file, index);
@@ -684,6 +683,54 @@ test("a visual lesson survives interruption and refuses edited figures and missi
   checkChart("manual-library", "lesson", trace);
 });
 
+function linkedText(folder: string) {
+  const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+  const href = index.match(/href="([^"]+)">Text</)?.[1];
+  assert(href);
+  return resolve(folder, decodeURIComponent(href));
+}
+
+test("a gallery caption preview omits private cues when no local video is available", async (t) => {
+  const { root, file, run } = fixture(t);
+  const site = (await loadConfig(root, file)).courses[0]!;
+  const { destination } = site;
+  const media = run("first", 0, "pull", "AB1234").results[0].media;
+  const report = JSON.parse(readFileSync(join(destination, "recordings.json"), "utf8"));
+  const id = "0_abcdefgh";
+  const folder = join(destination, "Recordings", id);
+  mkdirSync(folder, { recursive: true });
+  const raw =
+    "[00:00:08] Meet at 12:45.\n\n[00:01:00 – 00:02:00] [No captions in this interval.]\n";
+  const { textPath } = await saveText(folder, raw);
+  const preview = {
+    id,
+    title: "Tutorial",
+    date: null,
+    week: null,
+    purpose: null,
+    notes: "",
+    played: true,
+    streams: 1,
+    assets: [],
+    issues: [],
+    textPath,
+  };
+  const refresh = () => offeringIndex(site, report, media, new Map([[id, preview]]), new Set());
+  await refresh();
+  const visible = linkedText(destination);
+  assert.equal(
+    readFileSync(visible, "utf8"),
+    "Meet at 12:45.\n\n[No captions in this interval.]\n",
+  );
+  assert.equal(readFileSync(textPath, "utf8"), raw);
+  await refresh();
+  assert.equal(linkedText(destination), visible);
+  writeFileSync(visible, "My notes");
+  await assert.rejects(refresh());
+  assert.equal(readFileSync(visible, "utf8"), "My notes");
+  assert.equal(readFileSync(textPath, "utf8"), raw);
+});
+
 test("a retained pair can stay private without a model call or a missing-week alert", (t) => {
   const { root, entries, run, save } = fixture(t);
   const tools = join(root, "tools");
@@ -705,6 +752,10 @@ test("a retained pair can stay private without a model call or a missing-week al
     const result = report();
     assert.deepEqual(result.recordings, []);
     assert.deepEqual(result.libraryOnly, [saved]);
+    assert.match(readFileSync(saved.textPath, "utf8"), /^\[\d+:\d\d:\d\d\]/);
+    const visible = readFileSync(linkedText(folder), "utf8");
+    assert.match(visible, /The triangle has base four/);
+    assert.doesNotMatch(visible, /^\[\d+:\d\d:\d\d\]/m);
     assert.deepEqual(result.errors, []);
     assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].media.pairs, 1);
     assert(!existsSync(calls));
