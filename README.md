@@ -59,8 +59,10 @@ The importer reads course pages, announcements, instructor topics and
 attachments. It leaves grades, submissions and student replies alone.
 It checks gallery pages, course videos, embedded players and recording
 shares. It reads verified HTML attachments as text to find supported
-players. It uses offered downloads and verified originals. Streaming
-access alone leaves the video unresolved.
+players. If an HTML attachment exceeds 16 MiB or cannot be parsed, the
+report names it and the scan continues with other media. The importer
+uses offered downloads and verified originals. Streaming access alone
+leaves the video unresolved.
 
 ## One lesson per recording
 
