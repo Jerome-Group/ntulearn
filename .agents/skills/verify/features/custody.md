@@ -1,6 +1,6 @@
 # Copy and verify
 
-The Owner runs `npm run sync -- KEY`. Check the result locally with
+The agent runs `npm run pull -- KEY`. Check the result locally with
 `npm run verify -- KEY`. Replay with `bin/ntulearn-agent drive custody`.
 A same-length edit to a manifest entry must survive and fail verification. Inspect the previous
 and current files, the receipt and the manifest.
@@ -31,10 +31,13 @@ repeat and check retained work and stable identities.
 ## Local handoff for consumers
 
 The standalone verifier checks site receipts, the Course.md binding and the
-manifest-listed bytes. The schedule belongs to `npm run status`.
+manifest-listed bytes. Use `npm run status` to inspect the separate schedule.
 
 
-Read the schedule, receipt, manifest, files, same receipt and same schedule.
+For a manual pull, pin the site, receipt and manifest. Read the files and
+read the same receipt again. A manual pull has no schedule requirement.
+
+For a scheduled pull, also read the schedule before and after the site.
 Reject a change during the read. Validate [the schedule](../../../../src/schedule.ts)
 against enabled and excluded configuration, SHA-256 of each private course ID,
 and SHA-256 of each absolute physical destination. Hash the UTF-8 strings.

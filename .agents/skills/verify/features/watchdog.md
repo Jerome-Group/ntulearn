@@ -1,6 +1,6 @@
 # Scheduled imports
 
-The Owner runs `npm run watchdog`. Inspect `npm run health` and
+The agent tests `npm run watchdog` in isolation. Inspect `npm run health` and
 `npm run status` locally. Replay with `bin/ntulearn-agent drive watchdog`.
 Compare exit, scheduled attempt and each receipt. The fixture holds a writer
 lock, interrupts a writer after its running receipt, advances the Singapore clock and recovers.

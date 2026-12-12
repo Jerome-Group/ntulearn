@@ -98,3 +98,23 @@ test("normalizes local segments and removes separators and dot-only names", () =
   assert.equal(safeSegment("  Ａ/Deck\\part:1  "), "A_Deck_part_1");
   assert.equal(safeSegment(".."), "untitled");
 });
+
+test("online assessments without a due date retain a card without guessing a deadline", () => {
+  for (const handler of ["resource/x-bb-asmt-test-link", "resource/x-bb-asmt-survey-link"]) {
+    const item = {
+      id: "review",
+      title: "Review",
+      contentHandler: handler,
+      contentDetail: { [handler]: { test: {} } },
+    };
+    const content = contentDocument(item, itemPresentationOf(item, "one"));
+    assert.match(content, /online only/);
+    assert.match(content, /courses\/one\/outline/);
+    assert.doesNotMatch(content, /Due:|gradebook/i);
+  }
+});
+
+test("superscripts and subscripts survive math topic extraction without active attributes", () => {
+  const result = htmlToMarkdown('<p>ℝ<sup onclick="x()">n</sup> and y<sub>i+1</sub>.</p>');
+  assert.equal(result, "ℝ<sup>n</sup> and y<sub>i+1</sub>.");
+});

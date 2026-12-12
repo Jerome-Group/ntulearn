@@ -1,88 +1,111 @@
-# NTULearn Sync
+# NTULearn
 
-Copy pages, announcements and attachments into a private folder per NTULearn
-site. The importer reads upstream. It never submits coursework, interprets
-deadlines or updates the account.
+Keep a private library of course materials, recordings and transcripts on
+a mounted volume. The agent runs an authorized pull and checks what filed.
+NTULearn is read-only upstream. Every new site starts disconnected.
 
-## First copy
+## Manual import
 
-Use Node.js 24.12+ and Google Chrome. Only the Owner signs in and runs live
-commands. Keep the checkout, profile, config, logs and copies private.
-
-1. Run `npm ci --ignore-scripts`. Copy [the example](config/courses.example.json)
-   to `config/courses.json`. Start with an empty `courses` list. Paths resolve
-   from the checkout even when `NTULEARN_CONFIG_PATH` selects another file.
-2. Run `npm run login`. Finish sign-in in Chrome. Press Enter when Courses
-   appears. Use `npm run discover` to get the private site IDs.
-3. Set `driveMountPath` and give each site its own `courseId`, `key` and
-   `destination`. A tutorial needs a separate folder. A research mirror must
-   match the project's declared site and destination. Use `enabled: false`
-   for a deliberate exclusion. An unconfigured site has unknown coverage.
-4. Check storage with `npm run health`. Run `npm run sync -- AB1234` and
-   `npm run verify -- AB1234`. Substitute your key or use `all` for every
-   enabled site. Keep authored notes outside importer folders.
-
-## Read the result
-
-| Command | What it establishes |
+| Installed command | Result |
 | --- | --- |
-| `npm run health` | Local profile permissions and destination readiness. It never opens Chrome. |
-| `npm run status` | Whether the latest scheduled run covers the configured sites for this morning, with matching receipts and manifests. |
-| `npm run verify -- all` | Checks the Course.md binding and the lengths and SHA-256 of manifest files. Has no browser or network dependency. A legacy archive can match its records and still have unknown coverage. |
-| `npm run watchdog` | The Owner's scheduled acquisition and byte check. A manual sync cannot satisfy this run. |
+| `ntulearn pull all` | Discover sites, check every saved site including archived ones, collect materials and media, then file mapped sites if Academic OS is configured. |
+| `ntulearn pull AB1234` | Run the same import for one saved site. Use its exact key for a separate tutorial. |
+| `ntulearn status` | See the scheduled roster and the latest manual attempt, current site, transfers, gaps and filing result. |
+| `ntulearn health` | Check private profile permissions and mounted folders without opening Chrome. |
+| `ntulearn verify all` | Check receipts, file hashes, source history and local video and transcript links offline. |
 
-A nonzero exit needs attention. Read the per-site result first. Preserve local
-edits and resolve conflicts before retrying. A refused site, unread feed,
-uncopied item, empty walk or failed verification prevents a complete result.
-The private run log lists uncopied item paths. An older success stays visible as history. A running receipt can mean the
-writer stopped. Check the writer and logs before retrying.
+Repeat the same pull after an interruption or correction. A stopped batch
+checks finished sites against its earlier receipts and bytes before resuming.
+For a file interrupted during publication, it checks the saved source digest
+against the file on disk before reusing it.
+A fresh pull revisits the sites and retries filing even when no source changed.
+Exit 75 means a writer is busy. Other nonzero results need attention. Check
+the site results, `recordings.json` and the filing report beside `statePath`.
+If one site has no current receipt, the importer files the others separately.
+Refused sites, incomplete walks and online-only videos stay visible as gaps.
+Preserve any local edits before repairing an invalid copy.
 
-Keep `Source editions/` with the original files. New revisions can appear
-beside them. Saved paths stay pinned when course ordering changes. Reuse of
-an attachment requires a matching dated fingerprint and a fresh local hash
-check. Without reliable metadata the importer fetches the bytes again.
-Upstream changes invisible in all supplied revision metadata can go undetected.
+## Local files
 
-Some files redirect to a separate Blackboard host. The importer opens that
-file without the campus session. If the redirect is refused, check the file
-in NTULearn and keep the earlier copy.
+Open `Recordings.html` in the library. Each course links its playable files
+and text. The `file:` link near the top of a linked transcript opens the exact
+video on the mounted Mac. Off the Mac the weekly text remains readable.
+Academic OS owns module filenames and weekly placement. Undated material
+stays in the private library.
 
-External tools and streams remain online. The importer excludes hidden items,
-submissions, answers, grades and discussion content. It checks access to the
-conversation listing. Consult NTULearn for current details.
+Keep `Source editions/` and its `.ntulearn-editions` checksums with the
+originals. If an earlier record goes missing, the pull stops for that site
+until the record is restored. A stable site ID and
+source ID identify a resource across reordering. A changed digest identifies
+a new edition. Dated, stable attachment metadata allows local reuse after
+verification. Without reliable evidence the importer fetches again. A change
+invisible in the provider's metadata can escape detection.
 
-## Schedule the watchdog on macOS
+The importer reads course pages, announcements, instructor topics and
+attachments. It leaves grades, submissions and student replies alone.
+It checks gallery pages, course videos, embedded players and recording
+shares. It uses offered downloads and verified originals. Streaming access
+alone leaves the video unresolved. Provider captions with gaps are drafts.
 
-Use the [LaunchAgent example](config/com.jerome-group.ntulearn.watchdog.example.plist)
-for 05:00 Singapore time on a Mac set to that zone. Set absolute paths, create
-the private log parent, preserve any host storage guard and check the actual
-mount. The example uses the same one-line launch shim as existing installations.
+## Setup
 
-For a new job, put the plist in `~/Library/LaunchAgents` without `.example`
-in its filename. Bootstrap it once in the logged-in account.
+1. Install Node.js 24.12+, Chrome, FFmpeg including ffprobe, and whisper.cpp
+   with `whisper-cli`. Run `npm ci --ignore-scripts`. From a checkout use
+   `node src/cli.mjs` in place of `ntulearn`.
+2. Copy [the example](config/courses.example.json) to `config/courses.json`.
+   Set the real mount, existing private library outside Git and Drive, and
+   private profile and state paths. On macOS set `volumeUUID` to the external
+   volume UUID. Relative paths resolve from the checkout even with
+   `NTULEARN_CONFIG_PATH`. Keep the profile at mode `0700`.
+3. Place the verified English model at `.speech/ggml-small.en.bin` in the
+   library. [The speech reader](src/media/speech.ts) checks its SHA-256.
+   The agent opens `ntulearn login` if needed. Only the account holder
+   enters credentials or approves MFA. Continue when Courses appears.
+4. Run `ntulearn pull all`. Discovery pins new site IDs in separate
+   `Unassigned/` folders. Preserve each folder's `.ntulearn-site` marker.
+   Check the term, lecture or tutorial group and site ID before setting a
+   `module` and its independent binding in Academic OS. Set `academicOS.launcher`
+   and `academicOS.config` to absolute paths to enable manual filing.
+   Without them the library works independently.
 
-```sh
-launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.jerome-group.ntulearn.watchdog.plist
-launchctl print "gui/$(id -u)/com.jerome-group.ntulearn.watchdog"
-```
+For a verified correction, keep `Reviewed.txt` under
+`Recordings/<video SHA-256>/`. To resolve an uncertain meeting, record
+evidence in the site's `recordings` entry keyed by video SHA-256. Use
+`notes`, the actual Singapore `date`, teaching `week` and `purpose`. An
+optional `weekStarts` array holds the 13 teaching Mondays in order.
 
-The expected run changes at 05:00. A missing start becomes missed at 05:30.
-A run still marked running after 30 minutes is interrupted. Later successful
-starts show catch-up. The default deadline is 20 minutes, with five seconds to settle before a hard stop. A failed Chrome
-launch retries once after one second. Sign-in or cleanup failures need review.
+For a previously downloaded original, verify its course, player, duration
+and speech independently. Store the video as `Recordings/<player ID>/Original.mp4`.
+Pin `entryId` in the matching digest entry with the evidence in `notes`.
+For a confirmed room capture without a class, `nonTeaching: true` keeps
+the video in the private index without creating a weekly transcript.
 
-Look beside `statePath` for `latest.json` and `logs/<attemptId>.json`.
-The old state file and sync stamps are historical. A busy manual writer
-causes a skipped watchdog. A second watchdog exits 75 without changing the
-active run. Check launchd stderr if no new summary appears.
+## Future scheduling
+
+Leave the watchdog unloaded for manual use. With explicit authorization,
+`ntulearn schedule-sites AB1234,AB1234-TUT` replaces the scheduled roster
+with verified mapped sites. `ntulearn schedule-sites off` clears it. Neither
+command runs an import or changes a system job. An empty roster returns
+`disconnected` without opening Chrome or producing missing-site alarms.
+
+A future installation needs a guarded
+[05:00 Singapore time job](config/com.jerome-group.ntulearn.watchdog.example.plist).
+For Academic OS, activate the corresponding semesters and point
+`ntulearn.schedulePath` at the producer’s `latest.json` beside `statePath`.
+Its 06:00 Singapore time run checks the scheduled receipts.
+Only `watchdog` writes the scheduled `latest.json`. A manual pull cannot
+satisfy a scheduled run. Pulling a scheduled site again replaces its site
+receipt. The older scheduled check then reports `different-attempt`.
+Rehearse both paths with the
+[isolated pair](.agents/skills/verify/features/manual-library.md).
 
 ## Verification profile
 
 On 12 December 2026, @jerome-queck authorized lightweight verification for
 this rebuild. CI checks types, formatting, the [offline journeys](.agents/skills/verify/features/README.md),
 the protected template and PR commits for credentials. Local delivery also
-checks exclusive publication with TLC. Live account access stays with the Owner.
+checks exclusive publication with TLC.
 
-Start with [AGENTS.md](AGENTS.md), [import safety](docs/import-safety.md)
-and the [verification guide](.agents/skills/verify/SKILL.md).
-See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
+See [AGENTS.md](AGENTS.md), [import safety](docs/import-safety.md),
+[verification](.agents/skills/verify/SKILL.md), [Contributing](CONTRIBUTING.md)
+and the [MIT license](LICENSE).

@@ -1,0 +1,8 @@
+stateDiagram-v2
+  absent --> partial: no transcript
+  partial --> complete: caption added
+  complete --> complete: correction retained
+  complete --> invalid: text changed
+  invalid --> complete: restore exact bytes
+  complete --> invalid: linked text changed
+  invalid --> complete: repeat pull

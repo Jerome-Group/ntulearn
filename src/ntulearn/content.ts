@@ -1,3 +1,4 @@
+import { worksheetLinks } from "./announcement-attachments.ts";
 import { embedSchema } from "./schema.ts";
 import type { Attachment, Item } from "./schema.ts";
 import { courseUrl, isCampusUrl, parseUrl } from "./urls.ts";
@@ -9,8 +10,10 @@ const EMBED = /<(?:a|img)\b[^>]*\bdata-bbfile="([^"]+)"[^>]*>/g;
 const ELEMENT_LINK = /\b(?:href|src)="([^"]+)"/;
 const CONTENT_DETAIL_PATH = /^\/learn\/api\/v1\/courses\/([^/]+)\/contents\/([^/]+)$/;
 
+export class UnavailableDownload extends Error {}
+
 export type Presentation =
-  | { kind: "assessment-card"; dueDate: string; courseUrl: string }
+  | { kind: "assessment-card"; dueDate: string | null; courseUrl: string }
   | { kind: "course-link"; targetContentId: string; courseUrl: string }
   | { kind: "external-link"; url: string };
 
@@ -56,6 +59,7 @@ export function attachmentsOf(item: Item, attached = attachedFileOf(item)): Atta
       files.set(key, { ...files.get(key), ...attachmentAt(embedded, resourceUrl) });
     }
   }
+  worksheetLinks(item, files);
   return [...files.values()];
 }
 
@@ -110,7 +114,11 @@ export function itemPresentationOf(item: Item, courseId: string): Presentation |
     !Array.isArray(detail.test)
   ) {
     const dueDate = personalDueDate(item.genericReadOnlyData?.dueDate);
-    if (dueDate) return { kind: "assessment-card", dueDate, courseUrl: courseUrl(courseId) };
+    if (dueDate || item.genericReadOnlyData?.dueDate == null)
+      return { kind: "assessment-card", dueDate, courseUrl: courseUrl(courseId) };
+  }
+  if (item.contentHandler === "resource/x-bb-asmt-survey-link" && detail) {
+    return { kind: "assessment-card", dueDate: null, courseUrl: courseUrl(courseId) };
   }
   if (
     item.contentHandler === COURSE_LINK_HANDLER &&

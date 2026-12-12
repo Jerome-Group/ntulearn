@@ -101,17 +101,15 @@ export async function health(config: Config) {
   const sites = await Promise.all(
     config.courses.map(async (site) => ({
       key: site.key,
-      status: !site.enabled ? "excluded" : (await ready(config, site)) ? "ready" : "unavailable",
+      scheduled: site.enabled,
+      status: (await ready(config, site)) ? "ready" : "unavailable",
     })),
   );
   return {
     profile,
     session: "unchecked",
     sites,
-    ok:
-      profile &&
-      sites.some((s) => s.status === "ready") &&
-      sites.every((s) => s.status !== "unavailable"),
+    ok: profile && sites.every((s) => s.status !== "unavailable"),
   };
 }
 
@@ -142,6 +140,14 @@ async function observe(site: Site, run: Schedule, now: string) {
 }
 
 export async function status(config: Config, now = new Date()) {
+  if (!config.courses.some((site) => site.enabled))
+    return {
+      ok: true,
+      status: "disconnected",
+      due: "off",
+      attemptId: null,
+      sites: config.courses.map(({ key }) => ({ key, status: "excluded" })),
+    };
   const path = join(config.directory, "latest.json");
   const first = await readBounded(path, 1024 * 1024);
   const raw: unknown = first ? JSON.parse(first.toString("utf8")) : inventory(config);
@@ -174,7 +180,7 @@ export async function status(config: Config, now = new Date()) {
     byteCheck: "at import",
     ...(!ok && {
       action: legacy
-        ? "Legacy schedule lacks site evidence. Owner must run npm run watchdog."
+        ? "Legacy schedule lacks site evidence. Check the configured job and roster."
         : "Inspect the current site results and run the watchdog after fixing the cause.",
     }),
   };

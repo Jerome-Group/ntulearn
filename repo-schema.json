@@ -58,6 +58,35 @@
         "controls": ["no false green across every zero-to-four-site outcome"],
         "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"
       }
+    },
+    "manual-library": {
+      "journey": ".agents/skills/verify/features/manual-library.md",
+      "behavior": [
+        "node",
+        "--test",
+        "test/pull.test.ts",
+        "test/library.test.ts",
+        "test/media.test.ts",
+        "test/meeting.test.ts",
+        "test/text.test.ts"
+      ],
+      "formal": {
+        "skill": ".agents/skills/manual-library/SKILL.md",
+        "bindings": ".agents/skills/manual-library/sources.txt",
+        "suite": "test/pull.test.ts",
+        "controls": [
+          "mismatched site or a preview",
+          "recording evidence rejects swapped sites",
+          "local recording needs verified text",
+          "a surviving manifest protects each source",
+          "a partial import cannot forget",
+          "interrupted first publication",
+          "interruption before the first payload",
+          "future roster recovery restores navigation"
+        ],
+        "chart": ".agents/skills/manual-library/pull.mmd",
+        "recording": ".agents/skills/manual-library/recording.mmd"
+      }
     }
   }
 }

@@ -101,12 +101,12 @@ product work starts in this checkout and uses its own tools and guidance.
 
 <!-- repository-specific:start -->
 Read [import safety](docs/import-safety.md) before changing acquisition or
-custody. NTULearn is read-only upstream. The Owner runs live discovery,
-watchdog and sync. Agents may recheck a saved
-session after an identity-provider timeout. Hand over on any sign-in prompt.
+custody. Read upstream only. On an authorized manual import, the agent
+runs discovery, pulls and verification using the saved session. Hand over
+on a sign-in prompt. Leave scheduled connections off unless requested.
 
 Keep student content, configuration and the authenticated profile out of Git
-and fixtures. Write only to synthetic course folders you own. Keep browser
+and fixtures. Use isolated synthetic courses for tests. Keep browser
 and network dependencies out of unit tests.
 
 Install with `npm ci --ignore-scripts`. Use `bin/ntulearn-agent features` and

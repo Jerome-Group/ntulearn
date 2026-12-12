@@ -28,6 +28,13 @@ destinationDecoder.addRule("destination", {
 });
 
 turndown.remove(["script", "style", "form"]);
+turndown.addRule("index", {
+  filter: ["sup", "sub"],
+  replacement: (text, node) => {
+    const tag = node.nodeName.toLowerCase();
+    return "<" + tag + ">" + text + "</" + tag + ">";
+  },
+});
 
 turndown.addRule("unsafeDestination", {
   filter: (node) =>
@@ -94,7 +101,8 @@ function presentationSection(presentation: Presentation | null): string {
       return `## External link\n\n${presentation.url}`;
     case "assessment-card":
       return (
-        `## Assessment\n\n- Due: ${presentation.dueDate}\n\n` +
+        "## Assessment\n\n" +
+        (presentation.dueDate ? "- Due: " + presentation.dueDate + "\n\n" : "") +
         "This assessment is online only. Questions, attempts, answers, grades, and submissions are not copied.\n\n" +
         `[Open course in NTULearn](${presentation.courseUrl})`
       );

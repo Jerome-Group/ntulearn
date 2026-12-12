@@ -5,7 +5,7 @@ import { entrySchema, type Entry, pathKey, relativePath } from "../evidence.ts";
 import type { Attachment } from "../ntulearn/client.ts";
 import type { Expected } from "./expected.ts";
 import { inside, publish, sha256 } from "./files.ts";
-import { type Edition, history } from "./history.ts";
+import { type Edition, history, remember } from "./history.ts";
 
 type Source = Extract<Expected, { id: string } | { itemId: string }>;
 type FileSource = Extract<Source, { kind: "attachment" }>;
@@ -16,8 +16,11 @@ export type Candidate = {
   record?: { originalPath: string | null; fingerprint?: string };
 };
 
+export function pageIdentity(id: string, kind: "page" | "announcement" = "page") {
+  return sha256(JSON.stringify([kind, id]));
+}
 function sourceIdentity(file: Source) {
-  if (file.kind !== "attachment") return sha256(JSON.stringify([file.kind, file.id]));
+  if (file.kind !== "attachment") return pageIdentity(file.id, file.kind);
   const a = file.attachment;
   let id = a.id?.trim() || a.fileId?.trim();
   if (!id) {
@@ -164,8 +167,8 @@ export async function prepare(
   collides: boolean,
   download: Download,
 ): Promise<Candidate> {
-  relativePath.parse(file.path);
-  const past = await history(root, id);
+  await inside(root, relativePath.parse(file.path));
+  const past = await history(root, id, { resume: true });
   if (past.some((r) => r.kind !== file.kind)) throw new Problem("Conflicting source kind.");
   const stamp = file.kind === "attachment" ? fingerprint(file) : undefined;
   const mark = stamp?.hash;
@@ -191,9 +194,15 @@ export async function prepare(
   );
   const same = await reuse(root, prior, mark);
   if (same) return same;
+  const requested =
+    file.kind === "attachment" &&
+    !extname(file.path) &&
+    body.subarray(0, 5).equals(Buffer.from("%PDF-"))
+      ? file.path + ".pdf"
+      : file.path;
   const path =
     prior?.relativePath ??
-    (past.length || collides || held ? suffixed(file.path, id, version) : file.path);
+    (past.length || collides || held ? suffixed(requested, id, version) : requested);
   if (prior && prior.sha256 !== version && file.kind !== "attachment")
     body = restoreLegacyMarkdown(body, prior);
   if (prior && prior.bytes !== body.length) throw new Problem("Conflicting historical byte count.");
@@ -207,13 +216,8 @@ export async function prepare(
   });
   const target = await inside(root, path);
   await mkdir(dirname(target), { recursive: true });
+  const originalPath = past.length ? original : held || collides ? null : file.path;
+  await remember(root, entry, originalPath, mark, "pending");
   const created = await publish(target, body);
-  return {
-    entry,
-    created,
-    record: {
-      originalPath: past.length ? original : held || collides ? null : file.path,
-      fingerprint: mark,
-    },
-  };
+  return { entry, created, record: { originalPath, fingerprint: mark } };
 }

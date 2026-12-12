@@ -1,7 +1,7 @@
 {
   "name": "ntulearn-sync",
   "version": "1.0.0",
-  "description": "Syncs NTULearn course content — pages, announcements and attachments — into a folder per course.",
+  "description": "Imports NTULearn materials, recordings and transcripts into a private library.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -16,6 +16,7 @@
     "login": "node src/cli.ts login",
     "discover": "node src/cli.ts discover",
     "health": "node src/cli.ts health",
+    "pull": "node src/cli.ts pull",
     "sync": "node src/cli.ts sync",
     "watchdog": "node src/cli.ts watchdog",
     "status": "node src/cli.ts status",

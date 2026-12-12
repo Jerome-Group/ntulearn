@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
+import { createHash, randomUUID } from "node:crypto";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { loadConfig } from "../src/config.ts";
 import { MANIFEST, STATUS } from "../src/evidence.ts";
+import { importSite } from "../src/sync/import.ts";
 import { demo, start } from "./support/demo.ts";
 import { checkChart } from "./support/flow.ts";
 
@@ -65,11 +67,13 @@ test("two sites retain originals and independent editions with one transfer per 
     failures: 0,
     uncopied: 0,
   });
-  assert.match(run("repeat", 0, ["verify"]), /"verified":2/);
+  assert.match(run("repeat", 1, ["verify", "all"]), /"status":"missing"/);
+  run("first", 0, ["sync", "CD5678"]);
+  assert.equal(JSON.parse(run("repeat", 0, ["verify", "all"])).sites.length, 3);
 });
 
 test("refusal, unread feeds and zero successful sites cannot hide behind previous success", (t) => {
-  const { run, latest, receipt, manifest } = demo(t);
+  const { run, latest, receipt, manifest, mirror } = demo(t);
   run("first");
   const first = manifest(1);
   const copied = receipt(1).status;
@@ -81,6 +85,10 @@ test("refusal, unread feeds and zero successful sites cannot hide behind previou
   assert.equal(receipt(1).lastSuccessfulAt, start);
   assert.equal(receipt(1).manifestSha256, null);
   assert.deepEqual(manifest(1), first);
+  const saved = JSON.parse(readFileSync(join(mirror(1), "Last complete import.json"), "utf8"));
+  assert.equal(saved.receipt.status, "complete");
+  assert.deepEqual(JSON.parse(saved.manifest), first);
+  assert.equal(digest(saved.manifest), saved.receipt.manifestSha256);
   run("all-refused", 1, undefined, later);
   assert.deepEqual(
     latest().sites.map((s) => s.status),
@@ -163,7 +171,7 @@ test("follows one recorded numbering change, rejects missing course binding and 
   );
   assert.equal(requests().filter((e) => e.startsWith("/bbcswebdav/")).length, 2);
   assert(!existsSync(join(mirror(), old.relativePath)));
-  run("first", 0, ["verify"]);
+  run("first", 0, ["verify", "AB1234"]);
 });
 
 test("rejects byte changes to the enclosing receipt or schedule during a read", (t) => {
@@ -171,6 +179,64 @@ test("rejects byte changes to the enclosing receipt or schedule during a read", 
   run("first");
   assert.match(run("torn-site", 1, ["verify", "AB1234"]), /Import changed/);
   assert.match(run("torn-schedule", 1, ["status"]), /Watchdog changed/);
-  run("first", 0, ["verify"]);
+  run("first", 0, ["verify", "AB1234"]);
   run("first", 0, ["status"]);
+});
+
+test("a corrected instructor figure and its page link follow the same revision", async (t) => {
+  const { root, mirror, manifest } = demo(t);
+  const config = await loadConfig(root, "courses.json");
+  const site = config.courses[0]!;
+  mkdirSync(mirror(), { recursive: true });
+  const attachment = {
+    fileName: "Diagram.png",
+    resourceUrl: "https://ntulearn.ntu.edu.sg/courses/1/AB1234/db/_1_1/embedded/Diagram.png",
+  };
+  const link = {
+    id: "notice",
+    title: "Extra comments",
+    position: 0,
+    contentHandler: "resource/x-bb-courselink",
+    contentDetailUrl: "/learn/api/v1/courses/one/contents/topic",
+    contentDetail: {
+      "resource/x-bb-courselink": {
+        courseContent: "notice",
+        linkSourceTable: "CONTENT",
+        linkSourceId: "topic",
+      },
+    },
+  };
+  async function apply(text: string) {
+    const result = await importSite(site, randomUUID(), {
+      readCourse: async () => ({
+        course: { id: "one", displayId: "AB1234", displayName: "Example" },
+        items: [link],
+        announcements: [],
+        unavailable: { announcements: false, conversations: false },
+      }),
+      readAttachments: async () => [],
+      readTopic: async () => ({
+        body: "Refer to the diagram.",
+        url: "https://ntulearn.ntu.edu.sg/ultra/courses/one/discussion/topic",
+        files: [{ image: true, attachment }],
+        incomplete: false,
+      }),
+      download: async () => Buffer.from(text),
+    });
+    assert.equal(result.status, "complete");
+    const page = manifest().entries.find((e) => e.kind === "page")!;
+    const copy = manifest().entries.find((e) => e.kind === "attachment")!;
+    const document = join(mirror(), page.relativePath);
+    const target = readFileSync(document, "utf8").match(/!\[Diagram.png\]\(<(.*?)>\)/)?.[1];
+    assert(target);
+    const path = resolve(dirname(document), decodeURIComponent(target));
+    assert.equal(path, join(mirror(), copy.relativePath));
+    assert.equal(readFileSync(path, "utf8"), text);
+    return { document, path };
+  }
+  const first = await apply("original");
+  const corrected = await apply("revision");
+  assert.notEqual(first.document, corrected.document);
+  assert.equal(readFileSync(first.path, "utf8"), "original");
+  assert.deepEqual(await apply("revision"), corrected);
 });
