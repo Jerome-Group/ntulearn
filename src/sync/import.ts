@@ -61,7 +61,11 @@ async function begin(site: Site, attemptId: string) {
         (await lstat(join(site.destination, HISTORY)).catch(missing))))
   )
     await checkCourseBinding(site);
-  const manifest = await priorManifest(site, previous?.schemaVersion === 2 ? previous : undefined);
+  const manifest = await priorManifest(
+    site,
+    previous?.schemaVersion === 2 ? previous : undefined,
+    "before-import",
+  );
   if (last && previous?.schemaVersion === 1) {
     await publish(await inside(site.destination, "Legacy sync status.json"), last.bytes);
   }

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -337,6 +338,49 @@ test("a surviving manifest protects each source even if the receipt is lost", (t
   renameSync(join(course, "history"), join(course, "Source editions"));
   renameSync(join(course, "saved"), directory);
   assert.equal(run("first", 0, "pull", "AB1234").results[0].transfers.bytes, 0);
+});
+
+test("a partial import cannot forget an omitted attachment or a superseded edition", (t) => {
+  const { root, entries, run } = fixture(t);
+  const course = entries[0]!.destination;
+  const manifest = () => JSON.parse(readFileSync(join(course, "Source manifest.json"), "utf8"));
+  const requests = () => readFileSync(join(root, "requests.txt"), "utf8");
+  run("first", 0, "pull", "AB1234");
+  const item = manifest().entries.find((x: { kind: string }) => x.kind === "attachment");
+  const file = join(course, item.relativePath);
+  const folder = join(course, "Source editions", item.sourceIdentity);
+  const originalRecord = join(folder, readdirSync(folder)[0]!);
+  const checkMissing = () => {
+    const before = requests();
+    const saved = join(root, "preserved");
+    renameSync(originalRecord, saved);
+    assert.equal(run("first", 1, "verify", "AB1234").sites[0].status, "invalid");
+    const result = run("repeat", 1, "pull", "AB1234").results[0];
+    assert.match(result.issues[0], /inventory missing/);
+    assert.equal(result.status, "failed");
+    assert.doesNotMatch(requests().slice(before.length), /\/bbcswebdav\//);
+    renameSync(saved, originalRecord);
+  };
+  const bytes = readFileSync(file);
+  writeFileSync(file, "Keep this local edit");
+  assert.equal(run("first", 1, "pull", "AB1234").results[0].status, "partial");
+  assert(!manifest().entries.some((x: { kind: string }) => x.kind === "attachment"));
+  writeFileSync(file, bytes);
+  const checkpoint = join(course, ".ntulearn-editions");
+  renameSync(checkpoint, join(root, "checkpoint"));
+  checkMissing();
+  renameSync(join(root, "checkpoint"), checkpoint);
+  assert.equal(run("first", 0, "pull", "AB1234").results[0].transfers.bytes, 0);
+  run("revised", 0, "pull", "AB1234");
+  run("repeat", 0, "pull", "AB1234");
+  checkMissing();
+  assert.equal(run("first", 0, "pull", "AB1234").results[0].transfers.bytes, 0);
+  assert.deepEqual(readFileSync(file), bytes);
+  writeFileSync(checkpoint, "unrecognized");
+  const before = requests();
+  assert.match(run("first", 1, "pull", "AB1234").results[0].issues[0], /inventory missing/);
+  assert.doesNotMatch(requests().slice(before.length), /\/bbcswebdav\//);
+  assert.equal(readFileSync(checkpoint, "utf8"), "unrecognized");
 });
 
 test("an incomplete batch files only sites with a current receipt", async (t) => {

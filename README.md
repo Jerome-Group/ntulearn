@@ -31,7 +31,9 @@ video on the mounted Mac. Off the Mac the weekly text remains readable.
 Academic OS owns module filenames and weekly placement. Undated material
 stays in the private library.
 
-Keep `Source editions/` with the original files. A stable site ID and
+Keep `Source editions/` and its `.ntulearn-editions` checksums with the
+originals. If an earlier record goes missing, the pull stops for that site
+until the record is restored. A stable site ID and
 source ID identify a resource across reordering. A changed digest identifies
 a new edition. Dated, stable attachment metadata allows local reuse after
 verification. Without reliable evidence the importer fetches again. A change

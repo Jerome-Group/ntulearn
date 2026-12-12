@@ -79,6 +79,7 @@
           "recording evidence rejects swapped sites",
           "local recording needs verified text",
           "a surviving manifest protects each source",
+          "a partial import cannot forget",
           "future roster recovery restores navigation"
         ],
         "chart": ".agents/skills/manual-library/pull.mmd",

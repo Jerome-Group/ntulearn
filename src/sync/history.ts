@@ -11,9 +11,10 @@ import {
   MAX_MANIFEST,
   manifestSchema,
   type Receipt,
+  receiptSchema,
   relativePath,
 } from "../evidence.ts";
-import { inside, publish, readBounded, sha256 } from "./files.ts";
+import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
 
 export const HISTORY = "Source editions";
 const base = {
@@ -48,7 +49,7 @@ const record = z.union([
 ]);
 export type Edition = Entry & { originalPath: string | null; fingerprint?: string };
 
-export async function history(root: string, id: string) {
+export async function history(root: string, id: string, records?: Set<string>) {
   const path = await inside(root, join(HISTORY, digest.parse(id)));
   const names = (await readdir(path).catch(missing)) ?? [];
   if (names.length > 2048) throw new Problem("Too many source editions. Inspect the history.");
@@ -70,52 +71,101 @@ export async function history(root: string, id: string) {
       throw new Problem("Source history damaged. Restore its original records.");
     const item = record.parse(JSON.parse(body.toString("utf8")));
     if (item.sourceIdentity !== id) throw new Problem("Source identity mismatch.");
+    records?.add(name.slice(0, 64));
     const { schemaVersion, ...entry } = item;
     result.push({ ...entry, version: item.version ?? item.sha256 });
   }
   return result;
 }
 
-export async function priorManifest(site: Site, receipt?: Receipt) {
-  const root = site.destination;
-  const bytes = await readBounded(await inside(root, MANIFEST), MAX_MANIFEST);
-  const manifest = bytes && manifestSchema.parse(JSON.parse(bytes.toString("utf8")));
-  if (manifest && manifest.siteId !== site.siteId)
+const previousImport = z.strictObject({ receipt: receiptSchema, manifest: z.string() });
+
+function incomplete() {
+  return new Problem(
+    "Source inventory missing or changed. Restore the existing library before pulling again.",
+  );
+}
+
+function checkedEntries(site: Site, bytes: Buffer | string, receipt?: Receipt) {
+  const manifest = manifestSchema.parse(JSON.parse(bytes.toString()));
+  if (manifest.siteId !== site.siteId)
     throw new Problem("Manifest belongs to another site. Check the destination.");
-  if (!(await lstat(join(root, ".ntulearn-site")).catch(missing))) return bytes;
-  const incomplete = () =>
-    new Problem(
-      "Source inventory missing or changed. Restore the existing library before pulling again.",
-    );
-  if (!manifest) {
-    if (
-      receipt?.manifestSha256 ||
-      receipt?.lastSuccessfulAt ||
-      (await lstat(join(root, "Last complete import.json")).catch(missing))
-    )
-      throw incomplete();
-    return null;
-  }
   if (
     receipt?.manifestSha256 &&
     (sha256(bytes) !== receipt.manifestSha256 || receipt.attemptId !== manifest.attemptId)
   )
     throw incomplete();
-  if (manifest.entries.length) await checkCourseBinding(site);
-  for (const entry of manifest.entries) {
-    const editions = await history(root, entry.sourceIdentity);
-    if (
-      !editions.some(
-        (e) =>
-          e.kind === entry.kind &&
-          e.version === entry.version &&
-          e.relativePath === entry.relativePath &&
-          e.bytes === entry.bytes &&
-          e.sha256 === entry.sha256,
+  return manifest.entries;
+}
+
+async function checkRecords(site: Site, entries: Entry[], preserve: boolean) {
+  const root = site.destination;
+  const required = new Map<string, Entry[]>();
+  for (const item of entries) {
+    const list = required.get(item.sourceIdentity) ?? [];
+    list.push(item);
+    required.set(item.sourceIdentity, list);
+  }
+  const files = new Set<string>();
+  const names = await readdir(await inside(root, HISTORY)).catch(missing);
+  for (const id of names ?? []) {
+    if (id === "Icon\r" || id === ".DS_Store") continue;
+    const editions = await history(root, id, files);
+    for (const entry of required.get(id) ?? []) {
+      if (
+        !editions.some(
+          (e) =>
+            e.kind === entry.kind &&
+            e.version === entry.version &&
+            e.relativePath === entry.relativePath &&
+            e.bytes === entry.bytes &&
+            e.sha256 === entry.sha256,
+        )
       )
-    )
+        throw incomplete();
+    }
+    required.delete(id);
+  }
+  if (required.size) throw incomplete();
+  const path = await inside(root, ".ntulearn-editions");
+  const before = await readBounded(path, MAX_MANIFEST);
+  const seal = (records: string[]) => sha256([site.siteId, ...records].join("\n"));
+  if (before) {
+    const [hash, ...recorded] = before.toString("utf8").split("\n");
+    if (hash !== seal(recorded) || recorded.some((digest) => !files.has(digest)))
       throw incomplete();
   }
+  if (preserve && files.size) {
+    const all = [...files].sort();
+    const body = Buffer.from([seal(all), ...all].join("\n"));
+    if (body.length > MAX_MANIFEST)
+      throw new Problem("Too many source records. Inspect the history.");
+    if (!before?.equals(body)) await writeAtomic(path, body);
+  }
+}
+
+export async function priorManifest(
+  site: Site,
+  receipt?: Receipt,
+  mode: "inspect" | "before-import" = "inspect",
+) {
+  const root = site.destination;
+  const bytes = await readBounded(await inside(root, MANIFEST), MAX_MANIFEST);
+  const entries = bytes ? checkedEntries(site, bytes, receipt) : [];
+  if (!(await lstat(join(root, ".ntulearn-site")).catch(missing))) return bytes;
+  const saved = await readBounded(
+    await inside(root, "Last complete import.json"),
+    2 * MAX_MANIFEST + 65536,
+  );
+  if (!bytes && (receipt?.manifestSha256 || receipt?.lastSuccessfulAt || saved)) throw incomplete();
+  if (saved) {
+    const last = previousImport.parse(JSON.parse(saved.toString("utf8")));
+    if (last.receipt.siteId !== site.siteId || last.receipt.status !== "complete")
+      throw incomplete();
+    for (const prior of checkedEntries(site, last.manifest, last.receipt)) entries.push(prior);
+  }
+  if (entries.length) await checkCourseBinding(site);
+  await checkRecords(site, entries, mode === "before-import");
   return bytes;
 }
 
