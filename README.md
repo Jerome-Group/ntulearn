@@ -1,7 +1,7 @@
 # NTULearn Sync
 
 Save the pages, announcements and attachments you can see in NTULearn. Read
-the Markdown and search your copy offline. NTULearn stays read-only.
+the saved Markdown and attachments offline. NTULearn stays read-only.
 
 ## First copy
 
@@ -24,7 +24,7 @@ and each course folder private. Only the Owner signs in and runs live commands.
    `npm run verify -- AB1234`. Use `all` for every configured site.
 
 The saved profile grants access to your account. Never share it, your local
-configuration, state, exports or raw logs. Follow [import safety](docs/import-safety.md)
+configuration, state or raw logs. Follow [import safety](docs/import-safety.md)
 before moving data or recovering a failed copy.
 
 ## Read the result
@@ -46,27 +46,6 @@ Ordinary audio and video attachments are files. External players and tools
 remain links. The copy excludes hidden items, submissions, answers, grades,
 discussion posts and streamed lectures. Open NTULearn for current assessment
 details.
-
-## Search saved courses
-
-```sh
-npm run --silent library -- --course AB1234 --query convergence
-npm run --silent library -- --html > /private/path/study-desk.html
-```
-
-Choose a fresh private output path **outside every course folder**. The shell
-opens it before the command starts. The HTML contains the selected courses'
-readable text and local paths, even when you start with a query.
-
-Open the HTML locally. Search matches text and relative paths, including
-attachment names. Choose **Read page** and **Compare** to open two sources.
-Changing the query resets the occurrence positions. A course filter keeps
-both readers open. Reloading clears the reading queue. Moving files can break
-their links.
-
-An empty result can be a successful scan. Check `diagnostics` and `limits`
-for omitted text. The library reports scan problems separately from sync
-receipts. It does not inspect attachment contents.
 
 ## Restore course order
 

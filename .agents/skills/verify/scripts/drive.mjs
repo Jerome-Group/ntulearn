@@ -64,20 +64,6 @@ const CASES = {
       ],
     ]),
   ],
-  library: [
-    [["library"], "library-ready", 0],
-    [["library", "--course", "ab1234", "--query", "CONVERGENCE"], "library-ready", 0],
-    [["library", "--query", "exam ü"], "library-ready", 0],
-    [["library", "--query", "no matching phrase"], "library-ready", 0],
-    [["library", "--query", "İ"], "library-unicode", 0],
-    [["library", "--query", "ος"], "library-unicode", 0],
-    [["library", "--query", "needle"], "library-dense", 0],
-    [["library", "--html", "--query", "convergence"], "library-ready", 0],
-    [["library"], "library-partial", 1],
-    [["library"], "library-runtime", 2, "RUNTIME_OVERLAP"],
-    [["library"], "missing-config", 2, "CONFIG_UNAVAILABLE"],
-    [["library", "--unknown"], "missing-config", 2, "USAGE"],
-  ],
   session: [
     [["login"], "missing-config", 1],
     [["discover"], "missing-config", 1],
@@ -98,7 +84,7 @@ const PREREQUISITES = {
 const journey = process.argv[2];
 assert(
   CASES[journey] && process.argv.length === 3,
-  "Usage: drive.mjs <doctor|cli|local|library|session|copy|watchdog>",
+  "Usage: drive.mjs <doctor|cli|local|session|copy|watchdog>",
 );
 await mkdir(join(ROOT, ".scratch"), { recursive: true });
 const evidence = await mkdtemp(join(ROOT, ".scratch", "verify-"));
@@ -157,10 +143,6 @@ async function doctor() {
 async function observe(record, [args, kind, exit, code], root) {
   assert.equal(record.exitCode, exit);
   const [command] = args;
-  if (command === "library") {
-    observeLibrary(record, args, kind, code);
-    return;
-  }
   if (command === "media-worker") {
     assert.equal(record.stdout, "", "usage writes only stderr");
     assert(
@@ -341,125 +323,6 @@ async function observeWatchdog(digest, record, root) {
   record.assertions.push("red digest matches latest.json and the persisted zero-attempt run log");
 }
 
-function observeLibrary(record, args, kind, code) {
-  assert.equal(record.stderr, "");
-  if (args.includes("--html")) {
-    assert(record.stdout.startsWith("<!doctype html>"));
-    const payload = record.stdout.match(
-      /<script id="catalogue" type="application\/json">([\s\S]*?)<\/script>/,
-    );
-    assert(payload, "HTML embeds a safe catalogue");
-    const catalogue = JSON.parse(payload[1]);
-    assert.equal(catalogue.materials.length, 3, "clearing the query retains all selected material");
-    assert(catalogue.materials.some((entry) => entry.text.value?.includes("</script><img")));
-    assert(!record.stdout.includes('</script><img src="https://example.invalid/injected">'));
-    const policy = record.stdout
-      .match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1]
-      .replaceAll("&#39;", "'");
-    const script = record.stdout.match(/<script>([\s\S]*?)<\/script>/)[1];
-    const style = record.stdout.match(/<style>([\s\S]*?)<\/style>/)[1];
-    for (const [type, content] of [
-      ["script", script],
-      ["style", style],
-    ])
-      assert(
-        policy.includes(
-          `${type}-src 'sha256-${createHash("sha256").update(content).digest("base64")}'`,
-        ),
-      );
-    assert(policy.includes("connect-src 'none'"));
-    assert(record.stdout.includes('id="readers"') && record.stdout.includes('id="queue"'));
-    assert.equal(catalogue.limits.passagesPerDocument, 20);
-    assert.equal(catalogue.limits.passagesPerSearch, 200);
-    return;
-  }
-  const value = JSON.parse(record.stdout);
-  assert.equal(value.schemaVersion, 1);
-  assert.equal(value.command, "library");
-  assert.equal(value.exitCode, record.exitCode);
-  if (code) {
-    assert(value.diagnostics.some((entry) => entry.code === code && entry.action));
-    return;
-  }
-  if (["library-unicode", "library-dense"].includes(kind)) {
-    assert.equal(value.materialCount, kind === "library-dense" ? 12 : 3);
-    assert.equal(value.matchCount, kind === "library-dense" ? 12 : 1);
-    assert(value.materials.every((material) => !("value" in material.text)));
-    if (kind === "library-dense") {
-      assert.equal(
-        value.materials.reduce((sum, material) => sum + material.occurrences.total, 0),
-        360,
-      );
-      assert.equal(
-        value.materials.reduce((sum, material) => sum + material.passages.length, 0),
-        200,
-      );
-      assert(value.materials.every((material) => material.passages.length <= 20));
-      for (const material of value.materials)
-        assert.deepEqual(material.occurrences, {
-          total: 30,
-          returned: material.passages.length,
-          omitted: 30 - material.passages.length,
-        });
-      assert.deepEqual(value.materials.at(-1).occurrences, { total: 30, returned: 0, omitted: 30 });
-    } else {
-      const material = value.materials[0];
-      const dotted = args.at(-1) === "İ";
-      const start = dotted ? 2 : 6,
-        end = dotted ? 3 : 8;
-      assert.deepEqual(material.occurrences, { total: 1, returned: 1, omitted: 0 });
-      assert.deepEqual(material.passages, [
-        {
-          start,
-          end,
-          line: dotted ? 1 : 2,
-          column: dotted ? 2 : 1,
-          context: { start: 0, end: 8, text: "😀İx\r\nΟΣ" },
-        },
-      ]);
-    }
-    return;
-  }
-  assert.equal(value.evidence.upstreamCompleteness, "unverified");
-  assert.equal(value.evidence.currentSourceRevision, "unverified");
-  assert.equal(
-    value.materialCount,
-    kind === "library-partial" ? 4 : args.includes("--course") ? 2 : 3,
-  );
-  assert.equal(
-    value.matchCount,
-    args.includes("CONVERGENCE") || args.includes("exam ü")
-      ? 1
-      : args.includes("no matching phrase")
-        ? 0
-        : value.materialCount,
-  );
-  assert.equal(value.courses[0].receipt.state, "partial");
-  assert.equal(value.courses[0].receipt.stale, true);
-  assert.deepEqual(value.courses[0].receipt.value.unread, ["announcements"]);
-  assert.equal(value.courses[0].exclusions.symlink, 1);
-  assert.equal(value.courses[0].exclusions.provenance, 1);
-  assert.equal(value.courses[0].exclusions.hidden, 1);
-  assert.equal(value.courses[0].exclusions.temporary, 1);
-  assert(!record.stdout.includes("ATTACHMENT_BYTES_NOT_SEARCHABLE"));
-  assert(!record.stdout.includes("PROVENANCE_NOT_SEARCHABLE"));
-  if (args.includes("CONVERGENCE")) assert(value.materials[0].snippet.includes("convergence"));
-  assert(value.materials.every((material) => !("value" in material.text)));
-  if (args.includes("exam ü")) {
-    assert(value.materials[0].url.endsWith("Exam%20%C3%BC%20%231.pdf"));
-    assert.deepEqual(value.materials[0].occurrences, { total: 0, returned: 0, omitted: 0 });
-  }
-  if (kind === "library-partial") {
-    assert.equal(value.status, "partial");
-    assert(value.courses[0].diagnostics.some((entry) => entry.code === "TEXT_LIMIT"));
-    assert(
-      value.materials.some(
-        (entry) => entry.name === "Oversized.md" && entry.text.state === "omitted",
-      ),
-    );
-  }
-}
-
 async function fixture(root, kind) {
   const path = join(root, "courses.json");
   if (["missing-config", "check-evidence"].includes(kind)) return path;
@@ -467,7 +330,6 @@ async function fixture(root, kind) {
     await json(path, { "config-null": null, "config-array": [], "config-string": "invalid" }[kind]);
     return path;
   }
-  if (kind.startsWith("library-")) return libraryFixture(root, kind, path);
   const profile = join(root, "profile"),
     driveMountPath = join(root, "Drive"),
     destination = join(driveMountPath, "course"),
@@ -544,66 +406,6 @@ async function fixture(root, kind) {
   return path;
 }
 
-async function libraryFixture(root, kind, path) {
-  const destination = join(root, "AB1234");
-  const second = join(root, "CD5678");
-  const runtime = join(root, "private-runtime");
-  await mkdir(destination);
-  await mkdir(second);
-  await mkdir(runtime, { mode: 0o700 });
-  await json(path, {
-    profilePath:
-      kind === "library-runtime"
-        ? join(destination, "nonhidden-profile")
-        : join(runtime, "profile"),
-    statePath: join(runtime, "state.json"),
-    courses: [
-      { key: "AB1234", courseId: "_verification_fixture_1", destination },
-      { key: "CD5678", courseId: "_verification_fixture_2", destination: second },
-    ],
-  });
-  await writeFile(
-    join(destination, "Page.md"),
-    '# Saved page\nUniform convergence is in the document body.\n</script><img src="https://example.invalid/injected">\n',
-  );
-  await writeFile(join(destination, "Exam ü #1.pdf"), "ATTACHMENT_BYTES_NOT_SEARCHABLE");
-  await writeFile(join(second, "Announcement.md"), "# Announcement\nThe lecture moved.");
-  if (kind === "library-unicode") await writeFile(join(destination, "Page.md"), "😀İx\r\nΟΣ");
-  if (kind === "library-dense") {
-    await rm(join(destination, "Page.md"));
-    await rm(join(destination, "Exam ü #1.pdf"));
-    await rm(join(second, "Announcement.md"));
-    for (let index = 0; index < 12; index += 1)
-      await writeFile(
-        join(destination, `${String(index).padStart(2, "0")}.md`),
-        "needle ".repeat(30),
-      );
-  }
-  await mkdir(join(destination, "Source editions"));
-  await writeFile(
-    join(destination, "Source editions", "provenance.md"),
-    "PROVENANCE_NOT_SEARCHABLE",
-  );
-  await mkdir(join(destination, ".hidden"));
-  await writeFile(join(destination, ".hidden", "private.md"), "HIDDEN_NOT_SEARCHABLE");
-  await writeFile(join(destination, "Pending.md.part-123"), "TEMPORARY_NOT_SEARCHABLE");
-  await symlink(second, join(destination, "Nested alias"));
-  const timestamp = new Date(Date.now() - 72 * 3600000).toISOString();
-  await json(join(destination, "Sync status.json"), {
-    schemaVersion: 1,
-    producer: "ntulearn",
-    status: "partial",
-    startedAt: timestamp,
-    finishedAt: timestamp,
-    lastSuccessfulAt: null,
-    counts: { downloaded: 0, skipped: 0, markdown: 1, uncopied: 0, failures: 1 },
-    unread: ["announcements"],
-  });
-  if (kind === "library-partial")
-    await writeFile(join(destination, "Oversized.md"), "x".repeat(256 * 1024 + 1));
-  return path;
-}
-
 async function drive(entry) {
   assert(!interrupted && !run.unsettled, "previous child must settle before another drive");
   const [requested, kind] = entry;
@@ -641,13 +443,8 @@ async function drive(entry) {
       ),
       "stdout excludes upstream identifiers and private digest fields",
     );
-    if (args[0] !== "library")
-      assert(!record.stdout.includes(root), "operational output excludes private paths");
-    record.assertions.push(
-      args[0] === "library"
-        ? "private local output excludes upstream identifiers"
-        : "stdout excludes private fixture identifiers, paths, and digest fields",
-    );
+    assert(!record.stdout.includes(root), "operational output excludes private paths");
+    record.assertions.push("stdout excludes private fixture identifiers, paths, and digest fields");
     await observe(record, entry, root);
     record.assertions.push("expected command response, exit and observations");
   } catch (error) {
