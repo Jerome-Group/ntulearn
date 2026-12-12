@@ -13,7 +13,7 @@ const png = Buffer.from(
 );
 const name = sha256(png) + ".png";
 const image = "![Slope of the line](./assets/" + name + ")";
-const text = String.raw`## 00:07:14 · Derivative
+const text = String.raw`## Derivative
 
 The derivative $f'(x)=2x$ on [0,1] (a closed interval) is increasing. For $0<x<1$:
 

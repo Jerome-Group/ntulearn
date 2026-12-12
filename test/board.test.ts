@@ -49,6 +49,9 @@ test("a displayed product of brackets and R column types survive safe Markdown",
   assert.equal(check("$x\x00\\in D$ and $f(t)\x1fdt$"), "$x \\in D$ and $f(t) dt$");
   assert.throws(() => check("$\x18$18.4525"), /control/);
   assert.equal(check("$[a+b](x)$"), "$[a+b] (x)$");
+  assert.equal(check(">\x60nstart = 3)\x60"), "\x60nstart = 3)\x60");
+  assert.equal(check("> 50 observations"), "&#62; 50 observations");
+  assert.equal(check("\x60x > y\x60"), "\x60x > y\x60");
   assert.equal(check("`<fct> <dbl> <int>`"), "`<fct> <dbl> <int>`");
   assert.throws(() => check("`<script>alert(1)</script>`"));
   assert.throws(() => check("`<fct onclick='go'>`"));
@@ -64,7 +67,8 @@ test("each supplied paragraph appears once alongside the visible work up to its 
     { at: 258, heading: "Second line", body: "$x=5$" },
   ];
   const body = composeLesson(input, pages);
-  assert.match(body, /00:00:00.*00:02:00 · First line/);
+  assert.match(body, /^## First line$/m);
+  assert.doesNotMatch(body, /\d+:\d\d:\d\d/);
   assert.match(
     body,
     /\$x=4\$[\s\S]*Take x equal[\s\S]*Second line[\s\S]*Now revise[\s\S]*Thank you/,
@@ -74,7 +78,7 @@ test("each supplied paragraph appears once alongside the visible work up to its 
       .split("\n")
       .filter((s) => s.startsWith("> "))
       .map((s) => s.slice(2)),
-    input.split("\n\n"),
+    ["Take x equal to four.", "Now revise.", "Thank you."],
   );
   assert.match(composeLesson(input, []), /No readable.*screen/);
   assert.match(composeLesson("Without time labels.", pages), /Without time labels/);
@@ -84,6 +88,40 @@ test("each supplied paragraph appears once alongside the visible work up to its 
   );
   assert.doesNotMatch(unsafe, /<b>|\]\(|file:|\$code\$/);
   assert.doesNotMatch(composeLesson("A paragraph.", []), /\b00:00:00\b/);
+});
+
+test("omit cue times but keep the gap and a spoken clock time", () => {
+  const body = composeLesson(
+    "[00:00:01] Meet at 10:30.\n\n[00:01:01 – 00:03:02] [No captions in this interval.]\n\n[00:03:02] Return.",
+    [{ at: 200, heading: "Next steps", body: "Read chapter 3." }],
+    [[30, 182]],
+  );
+  assert.match(body, /Meet at 10:30\./);
+  const multiline = composeLesson("[00:00:10] First\n[00:00:11-00:00:13] Second.", []);
+  assert.match(multiline, /> First\n> Second\./);
+  assert.doesNotMatch(multiline, /\d+:\d\d:\d\d/);
+  assert.match(body, /No captions in this interval/);
+  assert.match(body, /blank/i);
+  assert.doesNotMatch(body, /\d+:\d\d:\d\d/);
+});
+
+test("display math stays separate from the next exercise in Markdown readers", () => {
+  const check = (body: string) =>
+    validateBoard(
+      { pages: [{ frame: 1, heading: "Examples", body, figure: null }], skipped: "" },
+      1,
+    ).pages[0]!.body;
+  const raw = "Let $ x\\coloneqq2 $.\n$$x=2\\tag{1}$$\n(b) Next $y$ and `v$x`.";
+  const expected = "Let $x\\mathrel{:=}2$.\n\n$$\nx=2\\qquad(1)\n$$\n\n**(b)** Next $y$ and `v$x`.";
+  assert.equal(check(raw), expected);
+  assert.equal(check(expected), expected);
+  const work = check("$\\cancel{x}$ and $\\boldsymbol{v}$");
+  assert.match(work, /\\underbrace\{x\}/);
+  assert.match(work, /\\mathbf\{v\}/);
+  assert.throws(() => check("\\[x^2\\]"), /delimiters/);
+  assert.throws(() => check("$\\cancel{\\frac{1}{2}}$"), /underbraces/);
+  assert.equal(check("$\\boldsymbol\\alpha\\boldsymbol\\cdot x$"), "$\\mathbf{\\alpha}\\cdot x$");
+  assert.equal(check("$$x\\tag{A.1}$$\n$$y$$"), "$$\nx\\qquad(A.1)\n$$\n\n$$\ny\n$$");
 });
 
 test("only a teaching session qualifies for a visual transcript", () => {

@@ -596,7 +596,13 @@ test("a visual lesson survives interruption and refuses edited figures and missi
   assert(existsSync(seal));
   const markdown = readFileSync(pair.markdownPath, "utf8");
   assert.match(markdown, /\\frac/);
-  assert.match(markdown, /> \[00:00:00\] The triangle/);
+  assert.match(markdown, /> The triangle/);
+  const speech = readFileSync(pair.textPath, "utf8");
+  assert.match(speech, /^The triangle/);
+  assert.doesNotMatch(markdown + speech, /\d+:\d\d:\d\d/);
+  const timed = JSON.parse(readFileSync(seal, "utf8")).timedTextSha256;
+  const alignment = join(lesson, timed + ".txt");
+  assert.match(readFileSync(alignment, "utf8"), /^\[00:00:00\]/);
   assert(markdown.includes(pair.assets[0].name));
   assert.equal(sha256(markdown), pair.markdownSha256);
   trace.push(["interrupted", "resume from captured response", first.status]);
@@ -631,6 +637,13 @@ test("a visual lesson survives interruption and refuses edited figures and missi
   assert.deepEqual(report(), first);
   assert.equal(readFileSync(calls, "utf8"), "read\n");
   trace.push([lost.status, "restore receipt", report().status]);
+  renameSync(alignment, alignment + ".kept");
+  const missing = run("repeat", 1, "verify", "AB1234").sites[0];
+  assert.equal(missing.status, "invalid");
+  trace.push([first.status, "timing source missing", missing.status]);
+  renameSync(alignment + ".kept", alignment);
+  assert.equal(check().media.lessons, 1);
+  trace.push([missing.status, "restore timing source", report().status]);
   checkChart("manual-library", "lesson", trace);
 });
 

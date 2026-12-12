@@ -7,11 +7,11 @@ import { inside, inspectFile, publish, readBounded, sha256 } from "../sync/files
 import { captionWindow, partition, readBoard, validateBoard } from "./board.ts";
 import { checkBody, verifyLesson } from "./lesson.ts";
 import { screenImage, screenTimes, type Blank, type Screen } from "./screen.ts";
-import { timeLabel } from "./text.ts";
 
 const seal = z.object({
   videoSha256: digest,
   textSha256: digest,
+  timedTextSha256: digest.optional(),
   markdownSha256: digest,
   images: z.array(digest).max(300),
 });
@@ -39,6 +39,11 @@ export async function frozen(root: string, hash: string) {
   const textPath = await inside(folder, receipt.textSha256 + ".txt");
   if (receipt.videoSha256 !== hash || (await inspectFile(textPath))?.sha256 !== receipt.textSha256)
     throw new Problem("Restore the original recording and caption evidence.");
+  if (receipt.timedTextSha256) {
+    const timedPath = await inside(folder, receipt.timedTextSha256 + ".txt");
+    if ((await inspectFile(timedPath))?.sha256 !== receipt.timedTextSha256)
+      throw new Problem("Restore the original timed transcript.");
+  }
   const fields = evidence(folder, receipt);
   await verifyLesson(root, { videoSha256: hash, ...fields });
   return { ...fields, textPath, textSha256: receipt.textSha256 };
@@ -69,11 +74,20 @@ function quote(paragraph: string) {
   return safe.replace(/^/gm, "> ");
 }
 
+const cue = /^\[(\d+):(\d\d):(\d\d)(?:[ \t]*[-–—][ \t]*\d+:\d\d:\d\d)?\][ \t]*/;
+
+function withoutCue(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.replace(cue, ""))
+    .join("\n");
+}
+
 export function composeLesson(text: string, steps: Step[], blank: Blank[] = []) {
   const paragraphs = text.trim().split(/\n{2,}/);
   const lines: string[] = [];
   const times = paragraphs.map((line) => {
-    const match = /^\[(\d+):(\d\d):(\d\d)/.exec(line);
+    const match = cue.exec(line);
     return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
   });
   let next: number | null = null;
@@ -85,25 +99,18 @@ export function composeLesson(text: string, steps: Step[], blank: Blank[] = []) 
   if (!steps.length)
     lines.push("## Speech only", "No readable writing was visible in the sampled screen frames.");
   else if (next !== null)
-    lines.push(
-      "Each section ends at the frame showing the work. Quoted paragraphs follow the speech.",
-    );
+    lines.push("Quoted paragraphs follow the speaker. The rest describes the board or slides.");
   if (steps.length && blank.length)
-    lines.push(
-      "The sampled screen was blank during " +
-        blank.map(([a, b]) => timeLabel(a) + "–" + timeLabel(b)).join(", ") +
-        ".",
-    );
+    lines.push("The sampled screen was blank during parts of the recording.");
   for (const { at, heading, body } of steps) {
-    const first = times[cursor];
-    const end = timeLabel(at);
-    const label = first != null && first < Math.floor(at) ? timeLabel(first) + "–" + end : end;
-    lines.push("## " + label + " · " + heading, body);
-    while (times[cursor] != null && times[cursor]! <= at) lines.push(quote(paragraphs[cursor++]!));
+    lines.push("## " + heading, body);
+    while (times[cursor] != null && times[cursor]! <= at) {
+      lines.push(quote(withoutCue(paragraphs[cursor++]!)));
+    }
   }
   if (steps.length && cursor < paragraphs.length)
     lines.push(next === null ? "## Speech" : "## Remaining speech");
-  for (; cursor < paragraphs.length; cursor++) lines.push(quote(paragraphs[cursor]!));
+  for (; cursor < paragraphs.length; cursor++) lines.push(quote(withoutCue(paragraphs[cursor]!)));
   return lines.join("\n\n") + "\n";
 }
 
@@ -116,7 +123,7 @@ export async function saveLesson(
   video: string,
   screen: Screen | undefined,
   videoSha256: string,
-  textSha256: string,
+  timedTextSha256: string,
   model: string,
   samples: number,
   parts: Part[],
@@ -160,10 +167,16 @@ export async function saveLesson(
       }
     }
   }
-  const text = await readBounded(await inside(folder, textSha256 + ".txt"), 16 * 1024 * 1024);
-  if (!text?.toString("utf8").trim() || sha256(text) !== textSha256)
+  const timedPath = await inside(folder, timedTextSha256 + ".txt");
+  const input = await readBounded(timedPath, 16 * 1024 * 1024);
+  const timedText = input?.toString("utf8") ?? "";
+  if (!input || !timedText.trim() || sha256(input) !== timedTextSha256)
     throw new Problem("Missing or changed speech transcript.");
-  const body = composeLesson(text.toString("utf8"), steps, blank);
+  const text = withoutCue(timedText);
+  if (!text.trim()) throw new Problem("The transcript contains only cue times.");
+  const textSha256 = sha256(text);
+  const textPath = await inside(folder, textSha256 + ".txt");
+  const body = composeLesson(timedText, steps, blank);
   const images = Array.from(crops.keys());
   checkBody(
     body,
@@ -171,12 +184,13 @@ export async function saveLesson(
   );
   if (
     (await inspectFile(video))?.sha256 !== videoSha256 ||
-    (await inspectFile(await inside(folder, textSha256 + ".txt")))?.sha256 !== textSha256
+    (await inspectFile(timedPath))?.sha256 !== timedTextSha256
   )
     throw new Problem("Source changed while reading the screen.");
   const record = {
     videoSha256,
     textSha256,
+    timedTextSha256,
     markdownSha256: sha256(body),
     images,
     figureTimes: Array.from(crops.values()),
@@ -191,9 +205,10 @@ export async function saveLesson(
       usage: reading.usage,
     })),
   };
+  await publish(textPath, text);
   await publish(await inside(folder, "Lesson.md"), body);
   await publish(await inside(folder, "Lesson.json"), JSON.stringify(record, null, 2) + "\n");
-  return evidence(folder, record);
+  return { ...evidence(folder, record), textPath, textSha256 };
 }
 
 export function readingKey(

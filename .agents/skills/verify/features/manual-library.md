@@ -27,9 +27,11 @@ appears. Swap the sites and require rejection before writing.
 Add `--lesson` to the pair command in a fresh directory to exercise an
 eight-second triangle tutorial. Install FFmpeg with libx264 and ffprobe
 for this variant. Compare the Markdown equation, quoted speech, figure
-digest and weekly links after the caption edit. The synthetic reader
-must run exactly once per library. The CLI suite also interrupts a
-lesson before its receipt and rejects an edited figure.
+digest and weekly links after the caption edit. Check both readable files
+for cue times. Only the private alignment source should have them. The
+synthetic reader must run exactly once per library. The CLI suite also
+interrupts a lesson before its receipt. Verify rejection and recovery of
+an edited figure and a missing timing source.
 
 Read `future/runtime/latest.json` beside `future/courses.json`. This fixture
 uses 05:01 SGT on 12 December 2026. Run the isolated consumer at 06:00 SGT
