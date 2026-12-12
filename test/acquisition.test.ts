@@ -6,13 +6,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { chromium } from "playwright";
+import { chromium, request } from "playwright";
 import type { APIRequestContext } from "playwright";
 import { CourseRefused, openClient, SessionRequired } from "../src/ntulearn/client.ts";
 import { openLoginWindow } from "../src/ntulearn/session.ts";
 import { readSite } from "../src/sync/expected.ts";
+import { reason } from "../src/sync/import.ts";
 
 const CAMPUS = "https://ntulearn.ntu.edu.sg";
+const FILE_HOST = "https://alt-0123456789abc.blackboard.com";
 const SITE = "/learn/api/v1/courses/site";
 const SYNTHETIC_TOKEN = "synthetic-xsrf";
 const ANNOUNCEMENT = "/bbcswebdav/internal/courses/SYN101/announcements/news";
@@ -25,7 +27,13 @@ type Reply = {
   body?: string;
   readError?: boolean;
 };
-type Request = { address: URL; token?: string; maxRedirects?: number };
+type Request = {
+  address: URL;
+  authenticated: boolean;
+  headers?: Record<string, string>;
+  token?: string;
+  maxRedirects?: number;
+};
 type RequestOptions = Parameters<APIRequestContext["get"]>[1];
 
 async function browser(
@@ -38,7 +46,45 @@ async function browser(
   const profile = join(root, "profile with spaces");
   const requests: Request[] = [];
   const disposed: string[] = [];
-  const state = { closed: 0, launched: 0 };
+  const state = { closed: 0, launched: 0, fileContextsClosed: 0 };
+  const fileContextOptions: Parameters<typeof request.newContext>[] = [];
+  const get = (authenticated: boolean) => async (raw: string, options: RequestOptions) => {
+    const record = {
+      address: new URL(raw),
+      authenticated,
+      headers: options?.headers,
+      token: options?.headers?.["X-Blackboard-XSRF"],
+      maxRedirects: options?.maxRedirects,
+    };
+    requests.push(record);
+    const answer = reply(record);
+    const status = answer.status ?? 200;
+    return {
+      status: () => status,
+      ok: () => status >= 200 && status < 300,
+      url: () => raw,
+      headers: () => answer.headers ?? {},
+      json: async () => {
+        if (answer.readError) throw new Error("fixture-secret");
+        return answer.data;
+      },
+      body: async () => Buffer.from(answer.body ?? ""),
+      dispose: async () => disposed.push(raw),
+    };
+  };
+  t.mock.method(
+    request,
+    "newContext",
+    async (...options: Parameters<typeof request.newContext>) => {
+      fileContextOptions.push(options);
+      return {
+        get: get(false),
+        async dispose() {
+          state.fileContextsClosed++;
+        },
+      };
+    },
+  );
   type Capture = (request: { headers(): Record<string, string>; url(): string }) => void;
   t.mock.method(chromium, "launchPersistentContext", async (path: string) => {
     assert.equal(path, profile);
@@ -67,38 +113,14 @@ async function browser(
     };
     return {
       pages: () => [page],
-      request: {
-        async get(raw: string, options: RequestOptions) {
-          const address = new URL(raw);
-          const record = {
-            address,
-            token: options?.headers?.["X-Blackboard-XSRF"],
-            maxRedirects: options?.maxRedirects,
-          };
-          requests.push(record);
-          const answer = reply(record);
-          const status = answer.status ?? 200;
-          return {
-            status: () => status,
-            ok: () => status >= 200 && status < 300,
-            url: () => raw,
-            headers: () => answer.headers ?? {},
-            json: async () => {
-              if (answer.readError) throw new Error("fixture-secret");
-              return answer.data;
-            },
-            body: async () => Buffer.from(answer.body ?? ""),
-            dispose: async () => disposed.push(raw),
-          };
-        },
-      },
+      request: { get: get(true) },
       async close() {
         state.closed++;
         if (startup.failClose) throw new Error("fixture-secret");
       },
     };
   });
-  return { profile, requests, disposed, state };
+  return { profile, requests, disposed, state, fileContextOptions };
 }
 
 test("reads multiple membership pages without leaking or retaining responses", async (t) => {
@@ -151,6 +173,7 @@ test("rejects bad pagination before issuing another request", async (t) => {
       0,
       " ",
       "https://foreign.test/next",
+      FILE_HOST + "/next",
       "/learn/api/v1/users/other/memberships",
       "/webapps/login",
       "#cycle",
@@ -210,7 +233,7 @@ test("walks Ultra folders, keeps copied Markdown bytes and recovers the attached
             {
               id: "page",
               title: "Handout",
-              position: 1,
+              position: -1,
               contentHandler: "resource/x-bb-file",
               body: {
                 displayText:
@@ -247,9 +270,9 @@ test("walks Ultra folders, keeps copied Markdown bytes and recovers the attached
       files.map((file) => [file.kind, file.path]),
       [
         ["course", "Course.md"],
-        ["page", "01 Week 1/02 Handout.md"],
-        ["attachment", "01 Week 1/02 handout.pdf"],
-        ["attachment", "01 Week 1/02 embed.pdf"],
+        ["page", "01 Week 1/00 Handout.md"],
+        ["attachment", "01 Week 1/00 handout.pdf"],
+        ["attachment", "01 Week 1/00 embed.pdf"],
         ["announcement", "Announcements/2026-03-01 Review.md"],
         ["attachment", "Announcements/news/Review.pdf"],
         ["attachment", "Announcements/news/Other.pdf"],
@@ -276,6 +299,34 @@ test("walks Ultra folders, keeps copied Markdown bytes and recovers the attached
   }
 });
 
+test("rejects lower and fractional content positions without exposing the row", async (t) => {
+  let position: number;
+  const fixture = await browser(t, ({ address }) => {
+    if (address.pathname === SITE) return { data: course };
+    return {
+      data: {
+        results: address.pathname.endsWith("/children")
+          ? [{ id: "synthetic-private-id", title: "Synthetic private title", position }]
+          : [],
+      },
+    };
+  });
+  const client = await openClient(fixture.profile);
+  try {
+    for (position of [-2, -0.5, 0.5]) {
+      await assert.rejects(readSite(client, "site"), (error) => {
+        assert.equal(
+          reason(error),
+          "NTULearn returned invalid collection rows. Check for an upstream content format change.",
+        );
+        return true;
+      });
+    }
+  } finally {
+    await client.close();
+  }
+});
+
 test("checks exact course identity before the rest of the walk", async (t) => {
   let answer: Reply = { data: { ...course, id: " site" } };
   const fixture = await browser(t, () => answer);
@@ -297,7 +348,7 @@ test("checks exact course identity before the rest of the walk", async (t) => {
   }
 });
 
-test("follows only campus file redirects, never sends a token and rejects unexpected HTML", async (t) => {
+test("follows campus file redirects, never sends a token and rejects unexpected HTML", async (t) => {
   let answer: Reply = { status: 302, headers: { location: "?original=1" } };
   const fixture = await browser(t, ({ address, token, maxRedirects }) => {
     assert.equal(address.origin, CAMPUS);
@@ -310,7 +361,7 @@ test("follows only campus file redirects, never sends a token and rejects unexpe
   try {
     assert.deepEqual(await client.download(attachment), Buffer.from("%PDF-synthetic"));
     answer = { status: 302, headers: { location: "https://example.test/?token=fixture-secret" } };
-    await assert.rejects(client.download(attachment), /invalid campus address/);
+    await assert.rejects(client.download(attachment), /unsupported attachment redirect/);
     answer = { status: 302, headers: { location: "https://idp.ntu.edu.sg/?token=fixture-secret" } };
     await assert.rejects(client.download(attachment), SessionRequired);
     answer = { body: "<p>Synthetic</p>", headers: { "content-type": "Text/HTML; charset=UTF-8" } };
@@ -325,6 +376,128 @@ test("follows only campus file redirects, never sends a token and rejects unexpe
     );
     assert.equal(fixture.requests.length, 6);
     assert.equal(fixture.disposed.length, 6);
+  } finally {
+    await client.close();
+  }
+});
+
+test("downloads a bound WebDAV attachment in a fresh request context", async (t) => {
+  const path = "/bbcswebdav/synthetic/xid-file";
+  const delivery = "/bbcswebdav/synthetic/content/file?signed=second";
+  const foreign = FILE_HOST + path + "?signed=first";
+  const fixture = await browser(t, ({ address }): Reply => {
+    if (address.origin === CAMPUS) return { status: 302, headers: { location: foreign } };
+    if (address.href === foreign) return { status: 302, headers: { location: delivery } };
+    assert.equal(address.href, FILE_HOST + delivery);
+    return { body: "%PDF-synthetic", headers: { "content-type": "application/pdf" } };
+  });
+  const client = await openClient(fixture.profile);
+  try {
+    const source = path + "?campus=private-fixture";
+    assert.deepEqual(
+      await client.download({ resourceUrl: source, fileName: "file.pdf" }),
+      Buffer.from("%PDF-synthetic"),
+    );
+    assert.deepEqual(fixture.fileContextOptions, [[]]);
+    assert.deepEqual(
+      fixture.requests.map(({ address, authenticated, headers, maxRedirects }) => [
+        address.href,
+        authenticated,
+        headers,
+        maxRedirects,
+      ]),
+      [
+        [CAMPUS + source, true, undefined, 0],
+        [foreign, false, undefined, 0],
+        [FILE_HOST + delivery, false, undefined, 0],
+      ],
+    );
+    assert.deepEqual(fixture.disposed, [CAMPUS + source, foreign, FILE_HOST + delivery]);
+    assert.equal(fixture.state.fileContextsClosed, 1);
+  } finally {
+    await client.close();
+  }
+});
+
+test("refuses unsupported WebDAV handoffs without making another request", async (t) => {
+  const path = "/bbcswebdav/synthetic/xid-file";
+  let location: string;
+  const fixture = await browser(t, () => ({ status: 302, headers: { location } }));
+  const client = await openClient(fixture.profile);
+  try {
+    for (const [resourceUrl, destination] of [
+      [path, FILE_HOST + "/bbcswebdav/replaced/xid-file"],
+      [path, FILE_HOST + path + "-other"],
+      ["/other", FILE_HOST + "/other"],
+      [path, FILE_HOST.replace("https:", "http:") + path],
+      [path, FILE_HOST + ":8443" + path],
+      [path, FILE_HOST.replace("https://", "https://synthetic@") + path],
+      [path, FILE_HOST + ".example.test" + path],
+      [path, FILE_HOST.replace("abc", "ab") + path],
+      [path, FILE_HOST.replace("abc", "abcd") + path],
+      [path, FILE_HOST.replace("abc", "abz") + path],
+    ] as const) {
+      location = destination + "?token=fixture-secret";
+      const count = fixture.requests.length;
+      await assert.rejects(client.download({ resourceUrl }), (error) => {
+        assert.equal(
+          reason(error),
+          "NTULearn returned an unsupported attachment redirect. Check for an upstream file-host change.",
+        );
+        return true;
+      });
+      assert.equal(fixture.requests.length, count + 1);
+      assert.equal(fixture.disposed.length, fixture.requests.length);
+    }
+    const count = fixture.requests.length;
+    await assert.rejects(
+      client.download({ resourceUrl: FILE_HOST + path }),
+      /invalid campus address/,
+    );
+    assert.equal(fixture.requests.length, count);
+    assert.deepEqual(fixture.fileContextOptions, []);
+  } finally {
+    await client.close();
+  }
+});
+
+test("pins the WebDAV origin and disposes the isolated request context on failure", async (t) => {
+  const path = "/bbcswebdav/synthetic/xid-file";
+  const foreign = FILE_HOST + path;
+  let answer: Reply;
+  const fixture = await browser(t, ({ address }) =>
+    address.origin === CAMPUS ? { status: 302, headers: { location: foreign } } : answer,
+  );
+  const client = await openClient(fixture.profile);
+  try {
+    for (const [reply, error] of [
+      [{ status: 302, headers: { location: CAMPUS + path } }, /unsupported attachment redirect/],
+      [
+        { status: 302, headers: { location: foreign.replace("abc", "abd") } },
+        /unsupported attachment redirect/,
+      ],
+      [{ status: 302, headers: { location: "/login" } }, /unsupported attachment redirect/],
+      [{ status: 302, headers: { location: path } }, /exceeds its bound/],
+      [{ status: 206 }, /did not return a full attachment/],
+      [{ headers: { "content-range": "bytes 0-1/2" } }, /did not return a full attachment/],
+      [{ headers: { "content-type": "text/html" } }, /web page/],
+    ] satisfies [Reply, RegExp][]) {
+      answer = reply;
+      const requestCount = fixture.requests.length;
+      const closed = fixture.state.fileContextsClosed;
+      await assert.rejects(client.download({ resourceUrl: path, fileName: "file.pdf" }), error);
+      assert.deepEqual(
+        fixture.requests
+          .slice(requestCount)
+          .map(({ address, authenticated }) => [address.href, authenticated]),
+        [
+          [CAMPUS + path, true],
+          [foreign, false],
+        ],
+      );
+      assert.equal(fixture.disposed.length, fixture.requests.length);
+      assert.equal(fixture.state.fileContextsClosed, closed + 1);
+    }
   } finally {
     await client.close();
   }
