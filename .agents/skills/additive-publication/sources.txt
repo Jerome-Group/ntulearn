@@ -1,0 +1,6 @@
+src/cli.ts
+src/cli.mjs
+src/config.ts
+src/sync
+src/verify.ts
+src/evidence.ts

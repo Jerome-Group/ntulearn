@@ -1,70 +1,32 @@
 ---
 name: verify
-description: Drive NTULearn offline, replay subsystem controls and check evidence before delivery. Use npm run verify only for an Owner-run live presence audit.
+description: Run NTULearn offline journeys, check delivery evidence and reproduce the consumer handoff.
 ---
 
 # Verify NTULearn
 
-## Launch
+Use Node 24.12+, Git, a POSIX shell, `mkfifo`, and macOS `lockf` or Linux
+`flock`. Set private temporary and cache locations. Run `npm ci --ignore-scripts`
+then `bin/ntulearn-agent doctor` and `npm run check`. The [journeys](features/README.md) isolate their own
+sites, profile and clock. See [consumer replay](features/custody.md) for
+a persistent synthetic example. Never substitute account data.
 
-From the checkout root use Node `^22.13.0 || >=24`, Python 3.9+, Git and
-`npm ci --ignore-scripts`. Use private temporary storage. The driver supplies
-synthetic configuration and destinations. Never substitute student data.
+Use `bin/ntulearn-agent features`, `feature NAME`, `drive NAME` or
+`formal NAME` for a single area. The native controls run in the journeys.
+The custody model also needs Java 11+ and TLA+ tools 1.7.4. Set
+`TLA2TOOLS_JAR` or install once with `node scripts/tlc.ts --install`.
 
-## Doctor
-
-`bin/ntulearn-agent doctor` checks the profile, runs `capabilities` and
-`check contracts`, and prints the evidence path. Each drive includes doctor.
-If a run fails, inspect the first failing record and any follow-up doctor
-result. Correct the cause before retrying with fresh evidence.
-
-## Drive
-
-Choose a name from [the map](features/README.md). From the root, for example,
-
-```sh
-bin/ntulearn-agent features
-bin/ntulearn-agent feature custody
-bin/ntulearn-agent drive custody
-bin/ntulearn-agent formal custody
-```
-
-Omit the name to run all journeys. `schema` prints their exact commands,
-bindings, controls and charts. `drive` tests the CLI, including refusals.
-`formal` checks hashes and runs the bounded models and counterexamples.
-Session, custody and watchdog use
-a synthetic campus. Only the Owner can confirm live access, writes or retries.
-
-## Evidence
-
-Inspect `.scratch/verify-*/run.json` and each command record for exit, output,
-assertions, before/after hashes and cleanup. `verified-unreachable` identifies
-the remaining live prerequisites. Formal logs list traces and `CONTROL` names.
-For each changed source review the diff and its model, replay the affected
-cases and refresh the owning `source.sha256` entries after checking correspondence.
-
-For delivery, install TLC with `node .agents/skills/additive-publication/scripts/setup.mjs`.
-From a clean committed checkout use the full protected base and a new absolute
-output directory outside the checkout.
+For delivery use Python 3, the [scanner](../../../scripts/check-secrets.sh),
+a clean commit, the full protected base and a new absolute evidence directory
+outside the checkout with an existing parent.
 
 ```sh
 bin/ntulearn-agent verify --base "$BASE" --output "$OUT"
 bin/ntulearn-agent land --pr "$PR" --proof "$OUT/report.json"
 ```
 
-Check `report.json` and logs against the reviewed head and base. Add `--apply`
-to `land` only for the protected squash. Follow [the engineering guide](../../../docs/engineering.md)
+Review the log digests and source tree in the report. Check the native traces,
+controls and TLC counterexamples. Add `--apply` only for the explicit protected
+squash after review. Compare the merge tree and parent with the report and
+exercise the installed command. Follow the [engineering guide](../../../docs/engineering.md)
 for a template upgrade.
-
-## Cleanup
-
-Wait for children to close. An unconfirmed stop can leave a fixture for
-inspection. Keep the evidence private. Remove only settled fixtures and
-scratch directories from your own run.
-
-## Helpers
-
-[scripts/drive.mjs](scripts/drive.mjs) needs POSIX `mkfifo` for local evidence.
-Full proof also needs `shasum`, `lockf` on macOS or `flock` on Linux, Java 11+
-and the [credential scan](../../../scripts/check-secrets.sh). Set
-`TLA2TOOLS_JAR` to reuse a verified local jar.

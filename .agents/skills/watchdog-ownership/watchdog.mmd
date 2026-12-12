@@ -1,20 +1,5 @@
 stateDiagram-v2
-    Scheduled --> Refused
-    Scheduled --> Running
-    Scheduled --> CheckingLock
-    CheckingLock --> LockSettled
-    LockSettled --> Skipped
-    LockSettled --> ReplyRefused
-    Running --> Settled
-    Running --> ChildError
-    ChildError --> Settled
-    Running --> Terminating
-    Terminating --> Settled
-    Settled --> Retry
-    Retry --> Running
-    Settled --> PublishedGreen
-    Settled --> PublishedSignInRequired
-    Settled --> PublishedExhausted
-    Settled --> Verifying
-    Verifying --> Settled
-    Scheduled --> CopyVerified
+  unrun --> skipped: manual writer
+  skipped --> complete: scheduled retry
+  complete --> complete: second watchdog blocked
+  complete --> different-attempt: manual sync

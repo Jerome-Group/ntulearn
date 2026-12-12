@@ -1,6 +1,10 @@
 {
   "schema_version": 1,
-  "profile": "formal",
+  "profile": "lightweight",
+  "user_choice": {
+    "owner": "@jerome-queck",
+    "reference": "README.md#verification-profile"
+  },
   "proof_version": 1,
   "capabilities": {
     "cli": "bin/ntulearn-agent",
@@ -8,72 +12,46 @@
     "verify_skill": ".agents/skills/verify/SKILL.md"
   },
   "subsystems": {
-    "cli-and-checks": {
-      "journey": ".agents/skills/verify/features/cli-checks.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "cli"],
-      "formal": {
-        "skill": ".agents/skills/schema-admission/SKILL.md",
-        "bindings": ".agents/skills/schema-admission/source.sha256",
-        "suite": ".agents/skills/verify/scripts/schema-proof.py",
-        "command": ["python3", "-B", ".agents/skills/verify/scripts/schema-proof.py"],
-        "controls": [".agents/skills/schema-admission/controls.json"]
-      }
-    },
-    "local-health-status": {
-      "journey": ".agents/skills/verify/features/local-health-status.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "local"],
-      "formal": {
-        "skill": ".agents/skills/local-observations/SKILL.md",
-        "bindings": ".agents/skills/local-observations/source.sha256",
-        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
-        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "local-health-status"],
-        "controls": [".agents/skills/local-observations/controls.json"]
-      }
-    },
     "session-discovery": {
       "journey": ".agents/skills/verify/features/session-discovery.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "session"],
+      "behavior": ["node", "--test", "test/acquisition.test.ts", "test/markdown.test.ts"],
       "formal": {
         "skill": ".agents/skills/session-acquisition/SKILL.md",
-        "bindings": ".agents/skills/session-acquisition/source.sha256",
-        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
-        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "session-discovery"],
-        "controls": [".agents/skills/session-acquisition/controls.json"],
-        "charts": {
-          "session": ".agents/skills/session-acquisition/session.mmd"
-        },
+        "bindings": ".agents/skills/session-acquisition/sources.txt",
+        "suite": "test/acquisition.test.ts",
+        "controls": ["checks exact course identity"],
         "chart": ".agents/skills/session-acquisition/session.mmd"
       }
     },
     "custody": {
-      "journey": ".agents/skills/verify/features/copy-audit-renumber.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "copy"],
+      "journey": ".agents/skills/verify/features/custody.md",
+      "behavior": [
+        "node",
+        "--test",
+        "test/import.test.ts",
+        "test/editions.test.ts",
+        "test/files.test.ts"
+      ],
       "formal": {
         "skill": ".agents/skills/additive-publication/SKILL.md",
-        "bindings": ".agents/skills/additive-publication/source.sha256",
-        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
-        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "custody"],
-        "controls": [".agents/skills/additive-publication/controls.json"],
-        "charts": {
-          "publication": ".agents/skills/additive-publication/publication.mmd",
-          "renumber": ".agents/skills/additive-publication/renumber.mmd",
-          "import": ".agents/skills/additive-publication/import.mmd"
-        },
-        "chart": ".agents/skills/additive-publication/publication.mmd"
+        "bindings": ".agents/skills/additive-publication/sources.txt",
+        "suite": "test/import.test.ts",
+        "controls": ["same-size damage invalidates the copy"],
+        "chart": ".agents/skills/additive-publication/import.mmd",
+        "publication": ".agents/skills/additive-publication/publication.mmd",
+        "model": ".agents/skills/additive-publication/Publication.tla",
+        "config": ".agents/skills/additive-publication/Publication.cfg",
+        "counterexamples": ["FirstOccupantPreserved", "SuccessfulBytesComplete"]
       }
     },
     "watchdog": {
       "journey": ".agents/skills/verify/features/watchdog.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "watchdog"],
+      "behavior": ["node", "--test", "test/watchdog.test.ts"],
       "formal": {
         "skill": ".agents/skills/watchdog-ownership/SKILL.md",
-        "bindings": ".agents/skills/watchdog-ownership/source.sha256",
-        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
-        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "watchdog"],
-        "controls": [".agents/skills/watchdog-ownership/controls.json"],
-        "charts": {
-          "watchdog": ".agents/skills/watchdog-ownership/watchdog.mmd"
-        },
+        "bindings": ".agents/skills/watchdog-ownership/sources.txt",
+        "suite": "test/watchdog.test.ts",
+        "controls": ["no false green across every zero-to-four-site outcome"],
         "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"
       }
     }

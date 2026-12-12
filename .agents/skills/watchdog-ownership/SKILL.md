@@ -1,24 +1,16 @@
 ---
 name: watchdog-ownership
-description: Check lock ownership, child settlement, bounded retries and sign-in advice.
+description: Check writer exclusion, status, interrupted runs and the morning deadline.
 ---
 
 # Watchdog ownership
 
-Run `bin/ntulearn-agent formal watchdog` from the checkout root.
-[Source bindings](source.sha256) · [Required controls](controls.json)
+Run `bin/ntulearn-agent formal watchdog`.
+[Sources](sources.txt) · [Suite](../../../test/watchdog.test.ts) · [Chart](watchdog.mmd)
 
-[modelWatchdog](../verify/scripts/flow-proof.mjs) predicts command order,
-waits and terminal verdicts for at most three attempts. Compare
-[the chart](watchdog.mmd) with `runWatchdog` and `runWatchdogLocked`,
-their logs and the published digest. A timeout or error must settle before
-the next child starts. `retry-identity-provider-stall` must fail the
-first-attempt stop assertion.
-
-One CLI path uses the native lock and synthetic campus. The other cases
-simulate child events, lock contention, missing acknowledgement, failures,
-recovery and exhaustion. The [child tests](../../../test/watchdog-child.test.mjs)
-exercise real pipes. Scheduling, descendant cleanup after a host failure
-and real login recovery need separate evidence.
-
-Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.
+The model enumerates six outcomes per row across zero through four sites.
+The refused-only control must produce failure. Compare the contention chart
+with two CLI writers and the subsequent manual copy. Separate probes check
+Singapore clock boundaries, death during a site read and retry. Locks assume
+cooperating processes on one host. The suite cannot establish launchd wake
+behavior or cross-device exclusion.

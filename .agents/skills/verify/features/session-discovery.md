@@ -1,24 +1,9 @@
 # Session and discovery
 
-## Sub-features
+The Owner opens Chrome with `npm run login` and reads memberships with
+`npm run discover`. For an offline replay use
+`bin/ntulearn-agent drive session-discovery`. The fixture simulates Chrome launch.
+Check request origins, paged results and cleanup. A wrong course ID must
+stop the walk. Failed cleanup after copying must still fail the scheduled run.
 
-Sign-in, browser cleanup and paginated site membership.
-
-## How to get to it (user POV)
-
-The Owner runs `npm run login` with a private profile, followed by
-`npm run discover`. Discovery works with an empty `courses` list.
-
-## Driving it with drive.mjs
-
-`bin/ntulearn-agent drive session-discovery` expects both commands to exit 1
-with the configuration-copy action and an empty fixture.
-`formal session-discovery` drives login and discovery with synthetic browser
-responses. Expect both membership pages, rejection of a cycle and confirmed
-closure. A failed close must report uncertainty.
-
-## Gotchas
-
-Pressing Enter ends the login window. It cannot establish usable access.
-Follow [import safety](../../../../docs/import-safety.md#protect-access)
-after a timeout. A missing membership does not establish an empty course.
+[Scope and control](../../session-acquisition/SKILL.md)

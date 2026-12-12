@@ -1,96 +1,84 @@
 # NTULearn Sync
 
-Save the pages, announcements and attachments you can see in NTULearn. Read
-the saved Markdown and attachments offline. NTULearn stays read-only.
+Copy pages, announcements and attachments into a private folder per NTULearn
+site. The importer reads upstream. It never submits coursework, interprets
+deadlines or updates the account.
 
 ## First copy
 
-Use Node.js `^22.13.0 || >=24` and installed Google Chrome. Keep the checkout
-and each course folder private. Only the Owner signs in and runs live commands.
+Use Node.js 24.12+ and Google Chrome. Only the Owner signs in and runs live
+commands. Keep the checkout, profile, config, logs and copies private.
 
-1. Run `npm ci --ignore-scripts`.
-2. If you have no configuration yet, copy
-   [the example](config/courses.example.json) to `config/courses.json`.
-   Set `courses` to `[]` until you have your site IDs. Paths resolve against
-   the checkout, including when `NTULEARN_CONFIG_PATH` selects another file.
-3. Run `npm run login`. Complete NTU sign-in in Chrome. When the Courses page
-   appears, press Enter in the terminal to close the window.
-4. Run `npm run discover`. Put each site's `id` in `courseId` and give it a
-   short `key`. Use a separate destination for each site. A lecture and a
-   tutorial can share a module code. Give them sibling folders such as
-   `NTULearn` and `NTULearn_Tutorial`. Keep your own notes outside both.
-5. Check the paths with `npm run health`. Mount the configured drive before
-   writing. Run `npm run sync -- AB1234` with your key, then
-   `npm run verify -- AB1234`. Use `all` for every configured site.
-
-The saved profile grants access to your account. Never share it, your local
-configuration, state or raw logs. Follow [import safety](docs/import-safety.md)
-before moving data or recovering a failed copy.
+1. Run `npm ci --ignore-scripts`. Copy [the example](config/courses.example.json)
+   to `config/courses.json`. Start with an empty `courses` list. Paths resolve
+   from the checkout even when `NTULEARN_CONFIG_PATH` selects another file.
+2. Run `npm run login`. Finish sign-in in Chrome. Press Enter when Courses
+   appears. Use `npm run discover` to get the private site IDs.
+3. Set `driveMountPath` and give each site its own `courseId`, `key` and
+   `destination`. A tutorial needs a separate folder. A research mirror must
+   match the project's declared site and destination. Use `enabled: false`
+   for a deliberate exclusion. An unconfigured site has unknown coverage.
+4. Check storage with `npm run health`. Run `npm run sync -- AB1234` and
+   `npm run verify -- AB1234`. Substitute your key or use `all` for every
+   enabled site. Keep authored notes outside importer folders.
 
 ## Read the result
 
-| Question | Where to look |
+| Command | What it establishes |
 | --- | --- |
-| Did the copy finish? | Read `Sync status.json` in the destination. `Last synced.md` records an attempt. A running receipt can also mean interruption. |
-| Is something missing? | The Owner runs `npm run verify -- all`. Check `refused`, `unread`, `missing` and `notCovered` even if `complete` is true. |
-| Is the local evidence current? | `npm run status` flags receipts and watchdog digests older than 48 hours. `npm run health` checks local paths without opening a session. |
-| Did the bytes survive? | Compare the files with the source. Verification counts paths in this walk. An edited or truncated file can still count as present. |
+| `npm run health` | Local profile permissions and destination readiness. It never opens Chrome. |
+| `npm run status` | Whether the latest scheduled run covers the configured sites for this morning, with matching receipts and manifests. |
+| `npm run verify -- all` | Checks the Course.md binding and the lengths and SHA-256 of manifest files. Has no browser or network dependency. A legacy archive can match its records and still have unknown coverage. |
+| `npm run watchdog` | The Owner's scheduled acquisition and byte check. A manual sync cannot satisfy this run. |
 
-Sync leaves earlier files in place if a site disappears or changes order.
-Revisions can appear beside the original with a source suffix. Preserve
-`Source editions` with the course. If sync reports a conflict, save the local
-edit separately and compare it with NTULearn before retrying. Never delete
-a file just to make the count green.
+A nonzero exit needs attention. Read the per-site result first. Preserve local
+edits and resolve conflicts before retrying. A refused site, unread feed,
+uncopied item, empty walk or failed verification prevents a complete result.
+The private run log lists uncopied item paths. An older success stays visible as history. A running receipt can mean the
+writer stopped. Check the writer and logs before retrying.
 
-Ordinary audio and video attachments are files. External players and tools
-remain links. The copy excludes hidden items, submissions, answers, grades,
-discussion posts and streamed lectures. Open NTULearn for current assessment
-details.
+Keep `Source editions/` with the original files. New revisions can appear
+beside them. Saved paths stay pinned when course ordering changes. Reuse of
+an attachment requires a matching dated fingerprint and a fresh local hash
+check. Without reliable metadata the importer fetches the bytes again.
+Upstream changes invisible in all supplied revision metadata can go undetected.
 
-## Restore course order
-
-Only run `npm run renumber -- AB1234` if you want filenames to follow the
-current course order. Stop other writers and back up first. Renames can
-break links in your notes and scripts. Review `kept` and `blocked` items.
-Folder moves need manual review.
-
-If the report lists `recoveries`, stop. Follow the
-[claim recovery procedure](docs/import-safety.md#recover-a-rename) before retrying.
+External tools and streams remain online. The importer excludes hidden items,
+submissions, answers, grades and discussion content. It checks access to the
+conversation listing. Consult NTULearn for current details.
 
 ## Schedule the watchdog on macOS
 
-The Owner can run `npm run watchdog` or install the
-[LaunchAgent example](config/com.jerome-group.ntulearn.watchdog.example.plist).
-Set `driveMountPath` and check access to each destination's first directory
-under that mount. A visible directory alone cannot prove a drive is mounted.
+Use the [LaunchAgent example](config/com.jerome-group.ntulearn.watchdog.example.plist)
+for 05:00 Singapore time on a Mac set to that zone. Set absolute paths, create
+the private log parent, preserve any host storage guard and check the actual
+mount. The example uses the same one-line launch shim as existing installations.
 
-For a new installation, put the plist in `~/Library/LaunchAgents` without
-`.example` in its filename. Set absolute paths for Node, the checkout and
-private logs. Create log parents first. Preserve any host storage guard.
-Load the job in the logged-in account.
+For a new job, put the plist in `~/Library/LaunchAgents` without `.example`
+in its filename. Bootstrap it once in the logged-in account.
 
 ```sh
 launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.jerome-group.ntulearn.watchdog.plist
 launchctl print "gui/$(id -u)/com.jerome-group.ntulearn.watchdog"
 ```
 
-After the scheduled 05:00 run, check the exit code and a **new** `latest.json`
-beside `statePath`. Follow `runLog` for the attempts. Yellow means the lock
-was busy and no copy ran. If startup fails before publication, an older
-green digest can remain. Inspect the current launchd stderr log.
+The expected run changes at 05:00. A missing start becomes missed at 05:30.
+A run still marked running after 30 minutes is interrupted. Later successful
+starts show catch-up. The default deadline is 20 minutes, with five seconds to settle before a hard stop. A failed Chrome
+launch retries once after one second. Sign-in or cleanup failures need review.
 
-Each attempt shares a 20-minute default across sync and verification.
-That allows about three times the slowest recorded successful attempt.
-Set `watchdogTimeoutMs` to override it. Transient failures can retry twice
-at 15-minute intervals. If the digest calls for login, follow the sign-in
-procedure above. Do not infer expiry from a slow redirect.
+Look beside `statePath` for `latest.json` and `logs/<attemptId>.json`.
+The old state file and sync stamps are historical. A busy manual writer
+causes a skipped watchdog. A second watchdog exits 75 without changing the
+active run. Check launchd stderr if no new summary appears.
 
-## Commands
+## Verification profile
 
-Use `npm run --silent capabilities` for the command index, effects, limits
-and exit codes. Append `-- sync` to inspect one command.
+On 12 December 2026, @jerome-queck authorized lightweight verification for
+this rebuild. CI checks types, formatting, the [offline journeys](.agents/skills/verify/features/README.md),
+the protected template and PR commits for credentials. Local delivery also
+checks exclusive publication with TLC. Live account access stays with the Owner.
 
-For development, start with [AGENTS.md](AGENTS.md) and
-[the offline verification guide](.agents/skills/verify/SKILL.md).
-Run `npm run check` for the local checks or `bin/ntulearn-agent features`
-for a specific journey. See [Contributing](CONTRIBUTING.md) and [MIT license](LICENSE).
+Start with [AGENTS.md](AGENTS.md), [import safety](docs/import-safety.md)
+and the [verification guide](.agents/skills/verify/SKILL.md).
+See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).

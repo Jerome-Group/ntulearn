@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { dirname, join } from "node:path";
+import { mock } from "node:test";
+import { chromium } from "playwright";
+
+const config = process.env.NTULEARN_CONFIG_PATH;
+const step = process.env.NTULEARN_SCENARIO;
+assert(config && step);
+const root = dirname(config);
+if (step === "torn-site" || step === "torn-schedule") {
+  const open = fs.open;
+  let changed = false;
+  mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    const path = String(args[0]);
+    if (!changed && path.endsWith("/Source manifest.json")) {
+      changed = true;
+      const target =
+        step === "torn-site"
+          ? join(dirname(path), "Sync status.json")
+          : join(root, "runtime/latest.json");
+      appendFileSync(target, " ");
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+}
+const changes = step !== "first";
+const trace = (event: string) => appendFileSync(join(root, "requests.txt"), event + "\n");
+if (process.env.NTULEARN_CLOCK)
+  mock.timers.enable({
+    apis: step === "timeout" ? ["Date", "setTimeout"] : ["Date"],
+    now: Date.parse(process.env.NTULEARN_CLOCK),
+  });
+
+function reply(path: string) {
+  if (path.endsWith("/users/me")) return { id: "synthetic" };
+  if (path.endsWith("/memberships"))
+    return { results: [{ course: { id: "one" } }, { course: { id: "two" } }] };
+  const site = path.split("/")[5];
+  assert(site === "one" || site === "two");
+  const updated = changes && site === "one";
+  if (path.endsWith("/" + site))
+    return { id: site, displayId: site, displayName: "Example " + site };
+  if (path.endsWith("/contents/ROOT/children"))
+    return {
+      results: [
+        { id: "folder", position: 0, title: "Week 1", contentHandler: "resource/x-bb-folder" },
+      ],
+    };
+  if (path.endsWith("/contents/folder/children"))
+    return {
+      results: [
+        {
+          id: "slides",
+          title: "Slides",
+          position: 0,
+          contentHandler: "resource/x-bb-file",
+          modifiedDate: updated ? "2026-01-02T00:00:00Z" : "2026-01-01T00:00:00Z",
+          contentDetail: {
+            "resource/x-bb-file": {
+              file: {
+                fileName: "Slides.pdf",
+                fileId: "slides-file",
+                permanentUrl: "/bbcswebdav/" + site + "/slides",
+              },
+            },
+          },
+        },
+      ],
+    };
+  if (path.endsWith("/announcements"))
+    return {
+      results: [
+        {
+          id: "notice",
+          title: "Workshop",
+          createdDate: "2026-01-01T00:00:00.000Z",
+          body: { displayText: "<p>Meet in room " + (updated ? "B" : "A") + ".</p>" },
+        },
+      ],
+    };
+  assert(path.endsWith("/conversations"));
+  return { results: [] };
+}
+
+function pdf(text: string) {
+  const stream = "BT /F1 12 Tf 12 44 Td (" + text + ") Tj ET\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 220 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Length " + stream.length + " >>\nstream\n" + stream + "endstream",
+  ];
+  let file = "%PDF-1.4\n",
+    table = "xref\n0 6\n0000000000 65535 f \n";
+  for (const [index, object] of objects.entries()) {
+    table += String(file.length).padStart(10, "0") + " 00000 n \n";
+    file += index + 1 + " 0 obj\n" + object + "\nendobj\n";
+  }
+  return Buffer.from(
+    file + table + "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n" + file.length + "\n%%EOF\n",
+  );
+}
+
+let opened = 0;
+let release: (() => void) | undefined;
+mock.method(chromium, "launchPersistentContext", async (profile: string) => {
+  assert.equal(profile, join(root, "profile"));
+  trace("open");
+  if (step === "retry" && !opened++) throw new Error("Transient launch failure");
+  let capture:
+    ((request: { url(): string; headers(): Record<string, string> }) => void) | undefined;
+  const page = {
+    on: (_name: string, fn: typeof capture) => {
+      capture = fn;
+    },
+    goto: async (url: string) =>
+      capture?.({ url: () => url, headers: () => ({ "x-blackboard-xsrf": "synthetic" }) }),
+    waitForURL: async () => {
+      if (step === "signin") throw new Error("Sign-in required");
+    },
+    url: () => "https://example.invalid/",
+  };
+  return {
+    pages: () => [page],
+    request: {
+      get: async (url: string) => {
+        const path = new URL(url).pathname;
+        trace(path);
+        if (step === "interrupted" && path.endsWith("/courses/one")) process.exit(42);
+        if (step === "timeout" && path.endsWith("/courses/one"))
+          return new Promise((_, reject) => {
+            release = () => reject(new Error("closed by deadline"));
+            mock.timers.tick(20 * 60_000);
+          });
+        const site = path.includes("/one/") ? "one" : "two";
+        const denied =
+          step === "all-refused" ||
+          (step === "refused" && path.endsWith("/courses/two")) ||
+          (step === "unread" && path.endsWith("/announcements"));
+        return {
+          status: () => (denied ? 403 : 200),
+          ok: () => !denied,
+          url: () => url,
+          headers: () => ({ "content-type": "application/pdf" }),
+          dispose: async () => {},
+          json: async () => reply(path),
+          body: async () => pdf(site + " version " + (site === "one" && changes ? "2" : "1")),
+        };
+      },
+    },
+    close: async () => {
+      trace("close");
+      release?.();
+      if (step === "close-error") throw new Error("Unsettled");
+    },
+  };
+});
