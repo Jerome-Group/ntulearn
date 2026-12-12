@@ -9,7 +9,8 @@ Run `bin/ntulearn-agent formal manual-library`.
 [Sources](sources.txt) · [Pull](pull.mmd) · [Recording](recording.mmd) · [CLI suite](../../../test/pull.test.ts)
 
 The pull trace follows two synthetic sites through interruption, refusal and
-recovery. Corrupting an earlier edition must fail the audit. A preview or a
+recovery. A missing edition record must block a repeat transfer even without
+a current receipt. Corrupting an earlier edition must fail the audit. A preview or a
 tutorial site presented as the lecture site must fail the handoff. The recording
 trace checks the corrected body, the visible Text link and the recovered file. Compare both
 charts with the emitted edges. Check the disconnected and future opt-in runs

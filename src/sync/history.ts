@@ -1,8 +1,18 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { missing, Problem } from "../config.ts";
-import { count, digest, type Entry, relativePath } from "../evidence.ts";
+import { missing, Problem, type Site } from "../config.ts";
+import {
+  checkCourseBinding,
+  count,
+  digest,
+  type Entry,
+  MANIFEST,
+  MAX_MANIFEST,
+  manifestSchema,
+  type Receipt,
+  relativePath,
+} from "../evidence.ts";
 import { inside, publish, readBounded, sha256 } from "./files.ts";
 
 export const HISTORY = "Source editions";
@@ -64,6 +74,49 @@ export async function history(root: string, id: string) {
     result.push({ ...entry, version: item.version ?? item.sha256 });
   }
   return result;
+}
+
+export async function priorManifest(site: Site, receipt?: Receipt) {
+  const root = site.destination;
+  const bytes = await readBounded(await inside(root, MANIFEST), MAX_MANIFEST);
+  const manifest = bytes && manifestSchema.parse(JSON.parse(bytes.toString("utf8")));
+  if (manifest && manifest.siteId !== site.siteId)
+    throw new Problem("Manifest belongs to another site. Check the destination.");
+  if (!(await lstat(join(root, ".ntulearn-site")).catch(missing))) return bytes;
+  const incomplete = () =>
+    new Problem(
+      "Source inventory missing or changed. Restore the existing library before pulling again.",
+    );
+  if (!manifest) {
+    if (
+      receipt?.manifestSha256 ||
+      receipt?.lastSuccessfulAt ||
+      (await lstat(join(root, "Last complete import.json")).catch(missing))
+    )
+      throw incomplete();
+    return null;
+  }
+  if (
+    receipt?.manifestSha256 &&
+    (sha256(bytes) !== receipt.manifestSha256 || receipt.attemptId !== manifest.attemptId)
+  )
+    throw incomplete();
+  if (manifest.entries.length) await checkCourseBinding(site);
+  for (const entry of manifest.entries) {
+    const editions = await history(root, entry.sourceIdentity);
+    if (
+      !editions.some(
+        (e) =>
+          e.kind === entry.kind &&
+          e.version === entry.version &&
+          e.relativePath === entry.relativePath &&
+          e.bytes === entry.bytes &&
+          e.sha256 === entry.sha256,
+      )
+    )
+      throw incomplete();
+  }
+  return bytes;
 }
 
 export async function remember(

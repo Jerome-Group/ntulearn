@@ -90,7 +90,9 @@ For Academic OS, activate the corresponding semesters and point
 `ntulearn.schedulePath` at the producer’s `latest.json` beside `statePath`.
 Its 06:00 Singapore time run checks the scheduled receipts.
 Only `watchdog` writes the scheduled `latest.json`. A manual pull cannot
-satisfy a scheduled run. Pulling a scheduled site again replaces its site\nreceipt. The older scheduled check then reports `different-attempt`.\nRehearse both paths with the
+satisfy a scheduled run. Pulling a scheduled site again replaces its site
+receipt. The older scheduled check then reports `different-attempt`.
+Rehearse both paths with the
 [isolated pair](.agents/skills/verify/features/manual-library.md).
 
 ## Verification profile

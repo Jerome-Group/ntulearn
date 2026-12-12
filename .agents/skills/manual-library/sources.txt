@@ -8,3 +8,5 @@ src/ntulearn/client.ts
 src/media
 src/evidence.ts
 src/sync/files.ts
+src/sync/history.ts
+src/sync/import.ts

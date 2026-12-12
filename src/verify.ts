@@ -12,7 +12,7 @@ import {
   STATUS,
 } from "./evidence.ts";
 import { inside, readBounded } from "./sync/files.ts";
-import { HISTORY, history } from "./sync/history.ts";
+import { HISTORY, history, priorManifest } from "./sync/history.ts";
 import { reason } from "./sync/import.ts";
 
 async function archive(site: Site) {
@@ -54,6 +54,7 @@ export async function verify(config: Config, key?: string) {
         if (!after || !r.bytes.equals(after)) throw new Problem("Import changed. Read it again.");
         sites.push({ key: site.key, status: "legacy", ...audit, coverage: "unknown" });
       } else {
+        if (config.libraryRoot && "attemptId" in r) await priorManifest(site, r);
         const verified =
           "counts" in r && r.manifestSha256
             ? r.counts.downloaded + r.counts.skipped + r.counts.markdown

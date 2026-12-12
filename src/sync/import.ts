@@ -1,4 +1,4 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { missing, Problem, type Site } from "../config.ts";
 import {
@@ -20,7 +20,7 @@ import type { Attachment } from "../ntulearn/client.ts";
 import { type Candidate, plan, prepare } from "./editions.ts";
 import { readSite, type SiteReader, withTopicLinks } from "./expected.ts";
 import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
-import { HISTORY, remember } from "./history.ts";
+import { HISTORY, priorManifest, remember } from "./history.ts";
 
 export type Client = SiteReader & Pick<Awaited<ReturnType<typeof openClient>>, "download">;
 export type SiteResult = {
@@ -61,27 +61,9 @@ async function begin(site: Site, attemptId: string) {
         (await lstat(join(site.destination, HISTORY)).catch(missing))))
   )
     await checkCourseBinding(site);
-  const manifest = await readBounded(join(site.destination, MANIFEST), MAX_MANIFEST);
-  if (
-    manifest &&
-    manifestSchema.parse(JSON.parse(manifest.toString("utf8"))).siteId !== site.siteId
-  )
-    throw new Problem("Manifest belongs to another site. Check the destination.");
+  const manifest = await priorManifest(site, previous?.schemaVersion === 2 ? previous : undefined);
   if (last && previous?.schemaVersion === 1) {
     await publish(await inside(site.destination, "Legacy sync status.json"), last.bytes);
-  }
-  if (
-    previous?.schemaVersion === 2 &&
-    (previous.lastSuccessfulAt ||
-      previous.counts.downloaded + previous.counts.skipped + previous.counts.markdown > 0) &&
-    (await lstat(join(site.destination, ".ntulearn-site")).catch(missing))
-  ) {
-    await checkCourseBinding(site);
-    const names = await readdir(await inside(site.destination, HISTORY)).catch(missing);
-    if (!manifest || !names?.some((name) => /^[a-f0-9]{64}$/.test(name)))
-      throw new Problem(
-        "Source inventory missing. Restore the existing library before pulling again.",
-      );
   }
   if (
     previous?.schemaVersion === 2 &&

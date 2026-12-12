@@ -8,11 +8,12 @@ import { type Config, Problem, ready, select, type Site } from "./config.ts";
 import { common, emptyCounts, readSnapshot } from "./evidence.ts";
 import { acquire, type MediaResult, unavailable } from "./media/acquire.ts";
 import { readReport } from "./media/library.ts";
-import { verifyPublished } from "./media/index.ts";
+import { libraryIndex, verifyPublished } from "./media/index.ts";
 import { type CourseSnapshot, openClient } from "./ntulearn/client.ts";
 import { LaunchFailure, SessionRequired } from "./ntulearn/session.ts";
 import { inventory, outcome, type Schedule, setSchedule } from "./schedule.ts";
 import { sha256, writeAtomic, readBounded } from "./sync/files.ts";
+import { priorManifest } from "./sync/history.ts";
 import { importSite, reason, type SiteResult } from "./sync/import.ts";
 
 export class Busy extends Problem {
@@ -127,6 +128,7 @@ async function verifiedRow(site: Site, attemptId: string, row: Outcome | undefin
       JSON.stringify(receipt.counts) !== JSON.stringify(row.counts)
     )
       return;
+    await priorManifest(site, receipt);
     const report = await readReport(site);
     if (
       !report ||
@@ -263,6 +265,10 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
       }
     });
     signal?.throwIfAborted();
+    if (scheduled && config.libraryRoot) {
+      await libraryIndex(config);
+      signal?.throwIfAborted();
+    }
     run.status = outcome(
       run.sites.filter((r) => selected.some((site) => site.siteId === r.siteId)),
     );
@@ -306,7 +312,8 @@ export async function runImport(config: Config, scheduled: boolean, key = "all",
       config.watchdogTimeoutMs,
     );
     try {
-      return await execute(config, "all", controller.signal, !!config.libraryRoot);
+      const start = () => execute(config, "all", controller.signal, !!config.libraryRoot);
+      return await (config.libraryRoot ? locked(config.libraryRoot, start) : start());
     } finally {
       clearTimeout(deadline);
     }

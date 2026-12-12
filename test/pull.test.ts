@@ -307,6 +307,38 @@ test("losing the stored history cannot trigger a bulk refetch or a successful fi
   assert(!existsSync(join(root, "invoked")));
 });
 
+test("a surviving manifest protects each source even if the receipt is lost", (t) => {
+  const { root, entries, run } = fixture(t);
+  run("first", 0, "pull", "AB1234");
+  const course = entries[0]!.destination;
+  const manifest = join(course, "Source manifest.json");
+  const original = readFileSync(manifest, "utf8");
+  const entry = JSON.parse(original).entries.find(
+    (item: { kind: string }) => item.kind === "attachment",
+  );
+  const directory = join(course, "Source editions", entry.sourceIdentity);
+  const requests = () =>
+    readFileSync(join(root, "requests.txt"), "utf8")
+      .split("\n")
+      .filter((row) => row.startsWith("/"));
+  const before = requests();
+  renameSync(directory, join(course, "saved"));
+  assert.equal(run("first", 1, "verify", "AB1234").sites[0].status, "invalid");
+  for (const missing of ["one", "all"]) {
+    if (missing === "all") {
+      renameSync(join(course, "Sync status.json"), join(course, "first-status"));
+      renameSync(join(course, "Source editions"), join(course, "history"));
+    }
+    const result = run("first", 1, "pull", "AB1234");
+    assert.match(result.results[0].issues[0], /inventory missing/);
+    assert.deepEqual(requests(), before);
+    assert.equal(readFileSync(manifest, "utf8"), original);
+  }
+  renameSync(join(course, "history"), join(course, "Source editions"));
+  renameSync(join(course, "saved"), directory);
+  assert.equal(run("first", 0, "pull", "AB1234").results[0].transfers.bytes, 0);
+});
+
 test("an incomplete batch files only sites with a current receipt", async (t) => {
   const { root, entries, run, save, file } = fixture(t);
   run("first", 0, "pull", "all");
@@ -396,6 +428,27 @@ test("an interrupted batch continues after the last verified site and checks it 
   assert.equal(calls(), 4);
 });
 
+test("future roster recovery restores navigation and protects local index edits", (t) => {
+  const { run, libraryRoot } = fixture(t);
+  const page = join(libraryRoot, "Recordings.html");
+  const key = "AB1234-TUT";
+  run("refused", 1, "pull", "all");
+  assert(!readFileSync(page, "utf8").includes("./two/Recordings.html"));
+  run("first", 0, "schedule-sites", key);
+  assert.equal(run("repeat", 0, "watchdog").status, "complete");
+  const restored = readFileSync(page, "utf8");
+  assert(restored.includes("./two/Recordings.html"));
+  assert.equal(run("repeat", 0, "verify", key).sites[0].status, "complete");
+  writeFileSync(page, restored + "My notes");
+  const blocked = run("repeat", 1, "watchdog");
+  assert.equal(blocked.status, "failed");
+  assert.match(blocked.issue, /edited copy/);
+  assert.equal(readFileSync(page, "utf8"), restored + "My notes");
+  renameSync(page, join(libraryRoot, "preserved.html"));
+  run("repeat", 0, "watchdog");
+  run("repeat", 0, "verify", key);
+});
+
 test("only explicit site keys can change the future roster and no roster change starts a pull", async (t) => {
   const { root, file, run, entries } = fixture(t);
   const original = readFileSync(file);
@@ -408,6 +461,7 @@ test("only explicit site keys can change the future roster and no roster change 
   assert(!existsSync(join(root, "requests.txt")));
   assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
   assert.equal(run("first", 0, "watchdog").results.length, 1);
+  assert.equal(run("repeat", 0, "verify", "AB1234-TUT").sites[0].media.status, "complete");
   assert.equal(run("first", 0, "status").due, "complete");
   const schedule = join(root, "runtime", "latest.json");
   const prior = readFileSync(schedule);
