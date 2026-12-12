@@ -2,6 +2,9 @@
 
 Run `bin/ntulearn-agent drive manual-library`. The agent starts `pull all`
 with two disabled sites. Read `status` after the simulated interruption.
+Resume with a recovered caption or an available announcements feed. A site
+with either gap must be read again, without transferring the PDF again.
+Check that a completed site with intact files skips the second read.
 Repeat the pull and check `verify all`. The first revision transfers once.
 The prior edition must remain readable. A replay through the isolated
 scheduled entry point selects only the single opted-in site. When a site

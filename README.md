@@ -19,7 +19,8 @@ runs the whole workflow. It never enables a scheduled course.
 | `ntulearn verify all` | Check receipts, file hashes, source history and local video and transcript links offline. |
 
 Repeat the same pull after an interruption or correction. A stopped batch
-checks finished sites against its earlier receipts and bytes before resuming.
+retries a site if its materials or media were incomplete. It skips a completed
+site only after checking the saved receipts and files.
 For a file interrupted during publication, it checks the saved source digest
 against the file on disk before reusing it.
 A fresh pull revisits the sites and retries filing even when no source changed.
