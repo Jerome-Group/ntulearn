@@ -169,7 +169,11 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
         const path = new URL(url).pathname;
         trace(path);
         if (step === "interrupted" && path.endsWith("/courses/one")) process.exit(42);
-        if (step === "interrupt-second" && path.endsWith("/courses/two")) process.exit(42);
+        if (
+          (step === "interrupt-second" || step === "interrupt-unread") &&
+          path.endsWith("/courses/two")
+        )
+          process.exit(42);
         if (step === "timeout" && path.endsWith("/courses/one"))
           return new Promise((_, reject) => {
             release = () => reject(new Error("closed by deadline"));
@@ -179,7 +183,7 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
         const denied =
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
-          (step === "unread" && path.endsWith("/announcements"));
+          ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
         return {
           status: () => (denied ? 403 : 200),
           ok: () => !denied,

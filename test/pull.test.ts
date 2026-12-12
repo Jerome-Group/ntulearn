@@ -515,6 +515,43 @@ test("an interrupted batch continues after the last verified site and checks it 
   assert.equal(calls(), 4);
 });
 
+test("resuming a batch retries partial media even when all published pairs verify", (t) => {
+  const { root, entries, run } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const name = join(entries[0]!.destination, "Week 1 Tutorial 2026-08-11");
+  writeFileSync(name + ".mp4", "synthetic video");
+  assert.equal(run("interrupt-second", 42, "pull", "all"), null);
+  const halted = run("repeat", 0, "status").manual;
+  const row = halted.results[0];
+  assert.equal(row.status, "complete");
+  assert.equal(row.media.status, "partial");
+  assert.equal(row.media.ready, 0);
+  writeFileSync(name + ".vtt", captions);
+  const retry = run("repeat", 0, "pull", "all");
+  assert.equal(retry.attemptId, halted.attemptId);
+  const site = retry.results[0];
+  assert.notEqual(site.resumed, true);
+  assert.equal(site.media.status, "complete");
+  assert.equal(site.media.ready, 1);
+  assert.equal(site.transfers.bytes, 0);
+});
+
+test("resuming a batch retries unread materials even when the gallery is complete", (t) => {
+  const { run } = fixture(t);
+  assert.equal(run("interrupt-unread", 42, "pull", "all"), null);
+  const halted = run("repeat", 0, "status").manual;
+  assert.equal(halted.results[0].status, "partial");
+  assert.equal(halted.results[0].media.status, "complete");
+  const retry = run("repeat", 0, "pull", "all");
+  assert.equal(retry.attemptId, halted.attemptId);
+  const site = retry.results[0];
+  assert.notEqual(site.resumed, true);
+  assert.equal(site.status, "complete");
+  assert.equal(site.transfers.bytes, 0);
+});
+
 test("future roster recovery restores navigation and protects local index edits", (t) => {
   const { run, libraryRoot } = fixture(t);
   const page = join(libraryRoot, "Recordings.html");
