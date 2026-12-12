@@ -10,13 +10,13 @@ const config = process.env.NTULEARN_CONFIG_PATH;
 const step = process.env.NTULEARN_SCENARIO;
 assert(config && step);
 const root = dirname(config);
-if (step === "stop-before" || step === "stop-published") {
+if (step === "stop-before" || step === "stop-published" || step === "stop-lesson") {
   const link = fs.link;
   mock.method(fs, "link", async (...args: Parameters<typeof link>) => {
     const pdf = String(args[1]).endsWith(".pdf");
     if (pdf && step === "stop-before") process.exit(42);
     await link(...args);
-    if (pdf) process.exit(42);
+    if (step === "stop-lesson" ? String(args[1]).endsWith("/Lesson.md") : pdf) process.exit(42);
   });
   syncBuiltinESMExports();
 }

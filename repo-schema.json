@@ -67,6 +67,10 @@
         "test/pull.test.ts",
         "test/library.test.ts",
         "test/media.test.ts",
+        "test/board.test.ts",
+        "test/reader.test.ts",
+        "test/lesson.test.ts",
+        "test/screen.test.ts",
         "test/meeting.test.ts",
         "test/text.test.ts"
       ],
@@ -82,10 +86,13 @@
           "a partial import cannot forget",
           "interrupted first publication",
           "interruption before the first payload",
-          "future roster recovery restores navigation"
+          "future roster recovery restores navigation",
+          "a visual lesson survives interruption",
+          "a retained pair can stay private"
         ],
         "chart": ".agents/skills/manual-library/pull.mmd",
-        "recording": ".agents/skills/manual-library/recording.mmd"
+        "recording": ".agents/skills/manual-library/recording.mmd",
+        "lesson": ".agents/skills/manual-library/lesson.mmd"
       }
     }
   }

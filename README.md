@@ -4,6 +4,10 @@ Keep a private library of course materials, recordings and transcripts on
 a mounted volume. The agent runs an authorized pull and checks what filed.
 NTULearn is read-only upstream. Every new site starts disconnected.
 
+NTULearn produces the transcript. Academic OS organizes the finished
+files, protects local edits and owns morning maintenance. A manual pull
+runs the whole workflow. It never enables a scheduled course.
+
 ## Manual import
 
 | Installed command | Result |
@@ -27,11 +31,16 @@ Preserve any local edits before repairing an invalid copy.
 
 ## Local files
 
-Open `Recordings.html` in the library. Each course links its playable files
-and text. The `file:` link near the top of a linked transcript opens the exact
-video on the mounted Mac. Off the Mac the weekly text remains readable.
-Academic OS owns module filenames and weekly placement. Undated material
-stays in the private library.
+Open the module’s `Media Gallery/Week 1` through `Week 13`. Each Markdown
+lesson links to its TXT and the local video. On the Mac, use **Play local
+video** with the library mounted. The text, math and diagrams travel with
+the module. Drive web preview cannot open a Mac volume. For the private
+collection, open `Recordings.html` at the library root.
+
+Academic OS owns placement. If only the teaching week is known, its
+Monday is labeled as an estimate. Conflicting dates and recordings without
+a defensible week stay private. The producer keeps existing non-class
+pairs under `libraryOnly` in `recordings.json`, outside the weekly list.
 
 Keep `Source editions/` and its `.ntulearn-editions` checksums with the
 originals. If an earlier record goes missing, the pull stops for that site
@@ -45,7 +54,29 @@ The importer reads course pages, announcements, instructor topics and
 attachments. It leaves grades, submissions and student replies alone.
 It checks gallery pages, course videos, embedded players and recording
 shares. It uses offered downloads and verified originals. Streaming access
-alone leaves the video unresolved. Provider captions with gaps are drafts.
+alone leaves the video unresolved.
+
+## One lesson per recording
+
+With `visualReader` configured, a manual pull automatically reads the board
+in lectures, tutorials, reviews and related teaching videos. It selects
+frames across the recording and sends them with nearby captions to the
+configured model. The result interleaves quoted speech with visible steps,
+TeX and selected crops. Brief changes can fall between frames. Check an
+unclear symbol against the video at the section time.
+
+The importer uses supplied captions, including uncertain words. It marks
+long gaps and runs local speech recognition only when text is absent.
+A matching VTT, SRT or TXT beside a local video also supplies speech.
+The same video can reuse its verified text if the original captions disappear.
+Set `visualLessons` to `false` on sites with standard clips to exclude them
+from processing. Existing private pairs stay linked.
+
+Repeat the same pull to resume. The producer reuses accepted frame batches
+in `Recordings/<video SHA-256>/.visual/`. A finished `Lesson.json` binds the
+Markdown, TXT and images to the video. Later title or caption changes do
+not trigger another reading. Restore damaged bytes from a verified copy.
+The scheduled path cannot start a model or speech recognition.
 
 ## Setup
 
@@ -68,11 +99,20 @@ alone leaves the video unresolved. Provider captions with gaps are drafts.
    and `academicOS.config` to absolute paths to enable manual filing.
    Without them the library works independently.
 
-For a verified correction, keep `Reviewed.txt` under
-`Recordings/<video SHA-256>/`. To resolve an uncertain meeting, record
+For visual lessons set the top-level `visualReader` object before the pull.
+Use an absolute `executable` path to a signed-in Codex CLI and a vision-capable
+`model` supported by that account. The reader runs without web, shell or
+app tools. Keep study material within the approved account. Without a
+visual reader, manual imports can still produce plain text.
+
+Before the first reading, a verified `Reviewed.txt` in
+`Recordings/<video SHA-256>/` can supply corrected speech.
+To resolve an uncertain meeting, record
 evidence in the site's `recordings` entry keyed by video SHA-256. Use
 `notes`, the actual Singapore `date`, teaching `week` and `purpose`. An
 optional `weekStarts` array holds the 13 teaching Mondays in order.
+For a camera with multiple projectors, set `screen` on that digest to
+`[x, y, width, height]` in thousandths of the original frame from top left.
 
 For a previously downloaded original, verify its course, player, duration
 and speech independently. Store the video as `Recordings/<player ID>/Original.mp4`.

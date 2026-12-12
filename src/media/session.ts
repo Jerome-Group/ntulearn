@@ -1,12 +1,14 @@
 type SessionInput = {
   title: string;
   recordedAt?: string;
+  instructionalWeek?: number;
   weekStarts?: string[];
   context?: string;
 };
 
 type Session = {
   date: string | null;
+  dateBasis?: "teaching-monday";
   week: number | null;
   purpose: string | null;
   notes: string;
@@ -74,7 +76,7 @@ function resolveDate(title: string, recordedAt: string | undefined, notes: strin
   const invalid = candidates.delete(null);
   if (invalid) notes.push("Invalid session date evidence.");
   if (candidates.size > 1) notes.push("Conflicting session dates.");
-  if (dates.length === 0) notes.push("No session date evidence.");
+  if (dates.length === 0) return undefined;
   return !invalid && candidates.size === 1 ? [...candidates][0]! : null;
 }
 
@@ -152,9 +154,15 @@ const examPurposes = [
   ],
 ] as const;
 const teachingPurposes = [
-  ["Lecture", /\blectures?\b/i],
-  ["Tutorial", /\btutorials?\b/i],
-  ["Laboratory", /\b(?:labs?|laboratory|laboratories)\b/i],
+  ["Lecture", /\b(?:lec|lectures?)(?=\d|\b)/i],
+  ["Tutorial", /\b(?:tut|tutorials?)(?=\d|\b)/i],
+  ["Laboratory", /\b(?:labs?|laboratory|laboratories)(?=\d|\b)/i],
+  ["Review", /\breviews?(?=\d|\b)/i],
+  ["Recitation", /\brecitations?(?=\d|\b)/i],
+  ["Workshop", /\bworkshops?(?=\d|\b)/i],
+  ["Seminar", /\bseminars?(?=\d|\b)/i],
+  ["Walkthrough", /\bwalkthroughs?(?=\d|\b)/i],
+  ["Worked Example", /\bworked examples?(?=\d|\b)/i],
 ] as const;
 
 function purposes(text: string) {
@@ -162,6 +170,18 @@ function purposes(text: string) {
   if (exam.length) return exam.map(([label]) => label);
   if (/\brevisions?\b/i.test(text)) return ["Revision"];
   return teachingPurposes.filter(([, pattern]) => pattern.test(text)).map(([label]) => label);
+}
+
+export function teaching(
+  site: { visualLessons?: boolean },
+  title: string,
+  context: string,
+  purpose: string | null,
+) {
+  return (
+    site.visualLessons !== false &&
+    purposes([title, context, purpose].join(" ").replaceAll("_", " ")).length > 0
+  );
 }
 
 function resolvePurpose(title: string, context: string, notes: string[]): string | null {
@@ -181,12 +201,25 @@ function resolvePurpose(title: string, context: string, notes: string[]): string
   return parts.size ? `${labels[0]} Part ${[...parts][0]}` : labels[0]!;
 }
 
-export function session({ title, recordedAt, weekStarts, context = "" }: SessionInput): Session {
+export function session({
+  title,
+  recordedAt,
+  weekStarts,
+  instructionalWeek,
+  context = "",
+}: SessionInput): Session {
   const notes: string[] = [];
   title = title.replaceAll("_", " ");
   context = context.replaceAll("_", " ");
-  const date = resolveDate(title, recordedAt, notes);
-  const week = resolveWeek(title, context, date, weekStarts, notes);
+  const known = resolveDate(title, recordedAt, notes);
+  const labels = instructionalWeek === undefined ? context : context + "/Week " + instructionalWeek;
+  const week = resolveWeek(title, labels, known ?? null, weekStarts, notes);
   const purpose = resolvePurpose(title, context, notes);
-  return { date, week, purpose, notes: notes.join(" ") };
+  if (known === undefined && week && weekStarts && calendarStarts(weekStarts)) {
+    const date = weekStarts[week - 1]!;
+    notes.push("Estimated date from the teaching Monday. Recording date unknown.");
+    return { date, dateBasis: "teaching-monday", week, purpose, notes: notes.join(" ") };
+  }
+  if (known === undefined) notes.push("No session date evidence.");
+  return { date: known ?? null, week, purpose, notes: notes.join(" ") };
 }

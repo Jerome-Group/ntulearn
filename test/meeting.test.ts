@@ -142,6 +142,10 @@ test("missing or malformed offering calendars do not establish weeks", () => {
 test("named purposes and parts come from the title or its gallery context", () => {
   for (const [title, context, purpose] of [
     ["12 Aug 2026", "Lecture Recordings", "Lecture"],
+    ["LEC04", "", "Lecture"],
+    ["TUT05", "", "Tutorial"],
+    ["Review Week 6", "", "Review"],
+    ["Studio", "Worked example", "Worked Example"],
     ["Tutorial Part 02", "Lecture Recordings", "Tutorial Part 2"],
     ["Lab 3", "", "Laboratory"],
     ["Revision Session", "", "Revision"],
@@ -162,4 +166,21 @@ test("month-first lecture heading wins over a separate release date", () => {
   });
   assert.equal(result.date, "2026-08-11");
   assert.equal(result.week, 1);
+});
+
+test("a known week uses its offering Monday only when there is no recording date", () => {
+  const input = { weekStarts, title: "Week 8 Lecture" };
+  const approximate = session(input);
+  assert.equal(approximate.date, "2026-10-05");
+  assert.equal(approximate.dateBasis, "teaching-monday");
+  assert.match(approximate.notes, /estimated/i);
+  const known = session({ ...input, recordedAt: "2026-10-07" });
+  assert.equal(known.date, "2026-10-07");
+  assert.equal(known.dateBasis, undefined);
+  assert.equal(session({ ...input, title: "Lecture", instructionalWeek: 8 }).date, "2026-10-05");
+  assert.equal(session({ ...input, title: "Lecture", instructionalWeek: 0 }).date, null);
+  assert.equal(session({ ...input, weekStarts: [...weekStarts].reverse() }).date, null);
+  assert.equal(session({ ...input, recordedAt: "2026-02-30" }).date, null);
+  assert.equal(session({ ...input, title: "Week 8 Lecture 2026-10-05 2026-10-07" }).date, null);
+  assert.equal(session({ ...input, title: "Week 7 and Week 8 Lecture" }).date, null);
 });

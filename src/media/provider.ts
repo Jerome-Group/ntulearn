@@ -293,7 +293,8 @@ async function capture(frame: Frame, card: Card, site: Site): Promise<Capture> {
       title,
       context: "",
       duration: entry.duration,
-      captions: entry.textIssues?.length ? undefined : transcript?.path,
+      captions: transcript?.path,
+      timings: entry.assets.find((a) => a.type === "json")?.path,
     };
   }
   await writeAtomic(await inside(folder, "entry.json"), JSON.stringify(entry, null, 2) + "\n");

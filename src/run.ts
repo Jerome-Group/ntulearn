@@ -232,6 +232,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                     snapshot,
                     attemptId,
                     signal,
+                    scheduled ? "scheduled" : config.visualReader,
                   );
                   source.mediaDigest = sha256(JSON.stringify(await readReport(site)));
                 } else

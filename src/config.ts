@@ -17,6 +17,12 @@ const settings = z.object({
     .string()
     .regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
     .optional(),
+  visualReader: z
+    .object({
+      executable: path.refine((v) => v.startsWith("/")),
+      model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
+    })
+    .optional(),
   academicOS: z.object({ launcher: path, config: path }).optional(),
   profilePath: path.default(".data/chrome-profile"),
   statePath: path.default(".data/state.json"),
@@ -38,6 +44,7 @@ const settings = z.object({
         destination: path,
         enabled: z.boolean().default(false),
         module: path.optional(),
+        visualLessons: z.boolean().optional(),
         weekStarts: z.array(z.iso.date()).length(13).optional(),
         recordings: z
           .record(
@@ -46,6 +53,7 @@ const settings = z.object({
               date: z.iso.date().optional(),
               week: z.int().min(1).max(13).optional(),
               purpose: z.string().trim().min(1).max(100).optional(),
+              screen: z.tuple([z.int(), z.int(), z.int(), z.int()]).optional(),
               nonTeaching: z.literal(true).optional(),
               entryId: z
                 .string()
@@ -209,11 +217,13 @@ export async function loadConfig(
     configPath,
     configDigest: sha256(raw),
     academicOS: input.academicOS,
+    visualReader: input.visualReader,
     watchdogTimeoutMs: input.watchdogTimeoutMs,
   };
 }
 
 export type Config = Awaited<ReturnType<typeof loadConfig>>;
+export type VisualReader = NonNullable<Config["visualReader"]>;
 export type Site = Config["courses"][number];
 
 export function select(config: Config, key = "all") {
