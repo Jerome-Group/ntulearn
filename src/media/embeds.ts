@@ -1,7 +1,8 @@
 import { isFolder } from "../ntulearn/content.ts";
 import { pageIdentity } from "../sync/editions.ts";
+import { htmlToMarkdown, withoutEmbedNoteSuffix } from "../sync/markdown.ts";
 import type { CourseSnapshot } from "../ntulearn/client.ts";
-import { extname } from "node:path";
+import { basename, extname } from "node:path";
 import type { Site } from "../config.ts";
 import { MANIFEST, manifestSchema, MAX_MANIFEST } from "../evidence.ts";
 import { inside, readBounded, sha256 } from "../sync/files.ts";
@@ -120,34 +121,41 @@ export function originOf(entry: Embed, snapshot: CourseSnapshot) {
   const title = item.title === "ultraDocumentBody" ? folders.at(-1)?.title : item.title;
   return { item, folders, title: title || entry.title };
 }
-export async function courseMedia(site: Site) {
+export async function courseMedia(site: Site, manifestSha256: string) {
   const bytes = await readBounded(await inside(site.destination, MANIFEST), MAX_MANIFEST);
-  if (!bytes) throw new Problem("No course manifest for checking embedded recordings.");
+  if (!bytes || sha256(bytes) !== manifestSha256)
+    throw new Problem("No matching course manifest for checking embedded recordings.");
   const manifest = manifestSchema.parse(JSON.parse(bytes.toString("utf8")));
   if (manifest.siteId !== site.siteId) throw new Problem("Review the media manifest site.");
   const entries = new Map<string, Embed>(),
     references = new Set<string>();
   for (const item of manifest.entries) {
-    if (item.kind === "attachment") continue;
+    const attachment = item.kind === "attachment";
+    const extension = extname(item.relativePath);
+    if (attachment && !/^\.(?:html?|xhtml)$/i.test(extension)) continue;
     const data = await readBounded(
       await inside(site.destination, item.relativePath),
       16 * 1024 * 1024,
     );
-    if (!data || sha256(data) !== item.sha256)
+    if (!data || data.length !== item.bytes || sha256(data) !== item.sha256)
       throw new Problem("The source page changed. Check the embedded references.");
-    const content = data.toString("utf8");
-    const title =
-      content
-        .split("\n", 1)[0]
-        ?.replace(/^#+\s*/, "")
-        .trim() || item.relativePath;
-    for (const entry of [...embeddedLinks(content), ...recordingLinks(content)])
+    const raw = data.toString("utf8");
+    const content = withoutEmbedNoteSuffix(attachment ? htmlToMarkdown(raw) : raw);
+    const title = attachment
+      ? basename(item.relativePath, extension).replace(/^\d+\s+/, "")
+      : raw
+          .split("\n", 1)[0]
+          ?.replace(/^#+\s*/, "")
+          .trim() || item.relativePath;
+    for (const entry of [...embeddedLinks(content), ...recordingLinks(content)]) {
+      if (attachment && entries.has(entry.id)) continue;
       entries.set(entry.id, {
         ...entry,
         page: item.relativePath,
         title,
         sourceIdentity: item.sourceIdentity,
       });
+    }
     for (const match of content.matchAll(
       /https:\/\/(?:(?:www\.)?youtube(?:-nocookie)?\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([\w-]{11})/g,
     ))

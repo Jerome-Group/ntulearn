@@ -145,8 +145,17 @@ function carriedObjectNote(node: HTMLElement): string | null {
   );
 }
 
+const NOT_COPIED_SUFFIX = ". Open this item in NTULearn to see it.";
+
+export function withoutEmbedNoteSuffix(markdown: string): string {
+  return markdown.replace(
+    /^> \*\*Not copied\*\* — an embedded `(?:iframe|object|embed)` at .+$/gm,
+    (note) => (note.endsWith(NOT_COPIED_SUFFIX) ? note.slice(0, -NOT_COPIED_SUFFIX.length) : note),
+  );
+}
+
 function notCopiedNote(subject: string): string {
-  return `\n\n> **Not copied** — ${subject}. Open this item in NTULearn to see it.\n\n`;
+  return `\n\n> **Not copied** — ${subject}${NOT_COPIED_SUFFIX}\n\n`;
 }
 
 function firstSupplied(...values: unknown[]): string | null {

@@ -11,6 +11,7 @@ import {
   saveText,
   type Recording,
   type Report,
+  type Video,
   verifyPairs,
 } from "./library.ts";
 import type { Capture } from "./provider.ts";
@@ -173,19 +174,22 @@ export async function offeringIndex(
   report: Report,
   metrics: MediaResult,
   players: Map<string, Capture | string>,
-  paired: Set<string>,
+  shownPlayers: Set<string>,
+  standalone: Video[] = [],
 ) {
   const root = site.destination;
-  const pairs = [];
+  const local = [];
   for (const r of allPairs(report)) {
     const pair = await linkedPair(site, r);
     await publish(pair.target, pair.body);
-    pairs.push(pair.html);
+    local.push(pair.html);
   }
+  for (const file of standalone)
+    local.push(row(file.title, "Video only", link(root, join(root, file.path), "Video")));
   const other = [],
     excluded = [];
   for (const [id, r] of players) {
-    if (paired.has(id) || allPairs(report).some((pair) => pair.id === id)) continue;
+    if (shownPlayers.has(id) || allPairs(report).some((pair) => pair.id === id)) continue;
     if (typeof r === "string") {
       other.push(row(id, r, ""));
       continue;
@@ -226,7 +230,7 @@ export async function offeringIndex(
       " recording shares · " +
       metrics.external +
       " external video references</p>" +
-      section("Local recordings", pairs) +
+      section("Local recordings", local) +
       section("Still missing a local pair", other) +
       section("Captures without a class", excluded) +
       (report.errors.length

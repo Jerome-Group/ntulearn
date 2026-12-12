@@ -204,7 +204,7 @@ export async function acquire(
   const metrics = summary(site);
   const local = [];
   for await (const source of localVideos(site.destination)) local.push(source);
-  const { entries, references } = await courseMedia(site);
+  const { entries, references } = await courseMedia(site, receipt.manifestSha256);
   metrics.shares = entries.filter((e) => e.provider).length;
   metrics.embeds = entries.length - metrics.shares;
   metrics.external = references;
@@ -228,7 +228,7 @@ export async function acquire(
   for (const e of entries) if (!players.has(e.id)) accept(e.id, "Embedded player not inspected.");
   signal?.throwIfAborted();
   const { sources, links } = await reconcile(site, local, entries, players, report, metrics);
-  const result = await prepareRecordings(
+  const { standalone, ...result } = await prepareRecordings(
     library,
     site,
     sources,
@@ -242,12 +242,14 @@ export async function acquire(
     status: report.status,
     unresolved: report.errors.length,
   };
-  const paired = new Set(
-    [...links]
-      .filter(([, path]) => allPairs(report).some((item) => item.videoPath === path))
-      .map(([id]) => id),
-  );
-  await offeringIndex(site, report, summaryResult, players, paired);
+  const shownPaths = new Set(allPairs(report).map((item) => item.videoPath));
+  const shownPlayers = new Set<string>();
+  for (const file of standalone) {
+    shownPaths.add(join(site.destination, file.path));
+    if (file.id) shownPlayers.add(file.id);
+  }
+  for (const [id, path] of links) if (shownPaths.has(path)) shownPlayers.add(id);
+  await offeringIndex(site, report, summaryResult, players, shownPlayers, standalone);
   return summaryResult;
 }
 

@@ -272,6 +272,7 @@ export async function prepareRecordings(
   const held = new Set(previous?.libraryOnly?.map((r) => r.videoSha256));
   if (site.visualLessons === false) for (const r of earlier) held.add(r.videoSha256);
   const seen = new Set<string>();
+  const standalone = new Map<string, Video>();
   let duplicates = 0,
     attempts = 0;
   for await (const source of sources) {
@@ -286,7 +287,10 @@ export async function prepareRecordings(
       }
       const prior = earlier.find((r) => r.videoSha256 === digest);
       const item = await record(library, site, source, path, digest, prior, reader);
-      if (!item) continue;
+      if (!item) {
+        if (!standalone.has(digest)) standalone.set(digest, source);
+        continue;
+      }
       if (report.recordings.some((x) => x.id === item.id))
         throw new Problem("Ambiguous recording identity. Check edition and course.");
       if (reader && reader !== "scheduled") {
@@ -333,7 +337,9 @@ export async function prepareRecordings(
   }
   if (report.errors.length && report.status === "complete") report.status = "partial";
   await saveReport(site, report);
-  return { attempts, duplicates, ready: allPairs(report).length };
+  const pairs = allPairs(report);
+  for (const item of pairs) standalone.delete(item.videoSha256);
+  return { attempts, duplicates, ready: pairs.length, standalone: [...standalone.values()] };
 }
 
 export function relativeMediaPath(site: Pick<Site, "destination">, path: string) {

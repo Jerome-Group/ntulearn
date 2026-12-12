@@ -15,6 +15,8 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.ts";
+import { MANIFEST } from "../src/evidence.ts";
+import { courseMedia } from "../src/media/embeds.ts";
 import { offeringIndex } from "../src/media/index.ts";
 import { saveText } from "../src/media/library.ts";
 import { filingEvidence } from "../src/pull.ts";
@@ -770,6 +772,27 @@ test("a manual pull reads manifest HTML embeds and links the new attached clip p
     2,
   );
   assert(!existsSync(calls));
+});
+
+test("course media rejects a replaced manifest before reading attachment bytes", async (t) => {
+  const { root, file, run, save, entries } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  save({ courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+  run("attached", 0, "pull", "AB1234");
+  const site = (await loadConfig(root, file)).courses[0]!;
+  const path = join(site.destination, MANIFEST);
+  const original = readFileSync(path);
+  writeFileSync(path, original.toString() + " ");
+  await assert.rejects(courseMedia(site, sha256(original)), /matching course manifest/);
+  writeFileSync(path, original);
+  const html = join(site.destination, "01 Week 1", "01 Overview.html");
+  const previous = readFileSync(html, "utf8");
+  writeFileSync(html, previous.replace("0_example1", "0_example2"));
+  await assert.rejects(courseMedia(site, sha256(original)), /source page changed/);
+  writeFileSync(html, previous);
+  assert.equal((await courseMedia(site, sha256(original))).entries[0]?.id, "0_example1");
 });
 
 test("a retained pair can stay private without a model call or a missing-week alert", (t) => {
