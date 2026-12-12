@@ -111,8 +111,9 @@ async function interruptedBatch(config: Config) {
 
 async function verifiedRow(site: Site, attemptId: string, row: Outcome | undefined) {
   if (
-    !row?.mediaDigest ||
-    !row.media ||
+    row?.status !== "complete" ||
+    !row.mediaDigest ||
+    row.media?.status !== "complete" ||
     row.mediaIssue ||
     row.needsLogin ||
     row.verification !== "passed"
