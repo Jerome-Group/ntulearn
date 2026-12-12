@@ -46,4 +46,4 @@ unproved capture. `admit-unproved-bytes` must fail the capture witness.
 These are separate filesystem checks. They leave concurrent same-inode
 writes and live Drive outside the proof.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

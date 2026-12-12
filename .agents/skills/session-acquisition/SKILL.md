@@ -19,4 +19,4 @@ Compare [the chart](session.mmd) with login and discovery in the real CLI.
 `discard-membership-pages` must lose the second membership. These probes
 cannot confirm SSO, MFA or a saved session.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

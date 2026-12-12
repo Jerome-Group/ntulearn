@@ -19,4 +19,4 @@ The model supplies metadata and a fixed clock. Replay aliases, pipes and
 oversized files through [the CLI](../verify/features/local-health-status.md).
 No check here establishes remote freshness.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

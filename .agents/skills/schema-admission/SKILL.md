@@ -18,4 +18,4 @@ routes status to sync. `missing-owned-binding` removes the session source
 while custody still lists it. Both must fail for those reasons. This checks
 the registered paths and arguments. The other suites exercise their effects.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

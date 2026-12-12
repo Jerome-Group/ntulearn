@@ -1,5 +1,5 @@
 {
-  "syncCommit": "b36378b1ad514edc91e7ea1c9687a1eafdba69eb",
+  "syncCommit": "60e296be9cf3901e0438ae844a2a8809745f491b",
   "sources": {
     "src/sync/files.mjs": {
       "imports": [

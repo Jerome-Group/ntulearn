@@ -20,4 +20,4 @@ export in a fresh offline browser. Two pages exercise filter retention, query
 recovery, queue order, swaps and reload. These cases cover neither arbitrary
 Unicode nor every browser or queue size.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

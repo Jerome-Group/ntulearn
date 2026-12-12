@@ -21,4 +21,4 @@ recovery and exhaustion. The [child tests](../../../test/watchdog-child.test.mjs
 exercise real pipes. Scheduling, descendant cleanup after a host failure
 and real login recovery need separate evidence.
 
-Sync commit `b36378b1ad514edc91e7ea1c9687a1eafdba69eb`.
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.
