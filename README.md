@@ -43,6 +43,10 @@ an attachment requires a matching dated fingerprint and a fresh local hash
 check. Without reliable metadata the importer fetches the bytes again.
 Upstream changes invisible in all supplied revision metadata can go undetected.
 
+Some files redirect to a separate Blackboard host. The importer opens that
+file without the campus session. If the redirect is refused, check the file
+in NTULearn and keep the earlier copy.
+
 External tools and streams remain online. The importer excludes hidden items,
 submissions, answers, grades and discussion content. It checks access to the
 conversation listing. Consult NTULearn for current details.

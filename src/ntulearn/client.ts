@@ -1,5 +1,7 @@
+import { request as playwrightRequest } from "playwright";
 import type { APIRequestContext, APIResponse } from "playwright";
 import { z } from "zod";
+import { Problem } from "../config.ts";
 import { attachedFileOf, attachmentsOf, isFile, isFolder } from "./content.ts";
 import {
   announcementSchema,
@@ -20,6 +22,8 @@ const PAGE_SIZE = 1_000;
 const PAGE_LIMIT = 1_000;
 const ROOT = "ROOT";
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const WEBDAV = "/bbcswebdav/";
+const FILE_HOST = /^alt-[0-9a-f]{13}\.blackboard\.com$/;
 const HTML_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 
 const collectionSchema = z.object({
@@ -239,39 +243,88 @@ function campusAddress(value: string, base?: URL): URL {
 
 async function download(request: APIRequestContext, attachment: Attachment): Promise<Buffer> {
   let address = campusAddress(attachment.resourceUrl);
+  const campusOrigin = address.origin;
   const seen = new Set<string>();
-  while (seen.size < 10 && !seen.has(address.href)) {
-    seen.add(address.href);
-    const response = await get(request, address);
-    try {
-      checkSession(response, address);
-      const status = response.status();
-      if (REDIRECTS.has(status)) {
-        address = campusAddress(response.headers()["location"] ?? "", address);
-        continue;
-      }
-      if (status !== 200 || response.headers()["content-range"])
-        throw new Error(`NTULearn did not return a full attachment (HTTP ${status}).`);
-      const type = response.headers()["content-type"];
-      if (
-        isHtml(type) &&
-        !isHtml(attachment.mimeType) &&
-        !/\.(?:html?|xhtml)$/i.test(
-          attachment.fileName || attachment.linkName || attachment.displayName || "",
-        )
-      ) {
-        throw new Error("NTULearn returned a web page instead of the requested attachment.");
-      }
+  let alternate: APIRequestContext | undefined;
+  try {
+    while (seen.size < 10 && !seen.has(address.href)) {
+      seen.add(address.href);
+      const campus = address.origin === campusOrigin;
+      const active = campus ? request : (alternate ??= await openAlternateDownload());
+      const response = await get(active, address);
       try {
-        return await response.body();
-      } catch {
-        throw new Error("Could not read the NTULearn attachment body.");
+        if (campus) {
+          checkSession(response, address);
+        } else if (parseUrl(response.url())?.href !== address.href) {
+          throw new Error("NTULearn returned an invalid attachment response address.");
+        }
+        const status = response.status();
+        if (REDIRECTS.has(status)) {
+          address = attachmentRedirect(address, response.headers()["location"] ?? "", campus);
+          continue;
+        }
+        if (status !== 200 || response.headers()["content-range"])
+          throw new Error(`NTULearn did not return a full attachment (HTTP ${status}).`);
+        const type = response.headers()["content-type"];
+        if (
+          isHtml(type) &&
+          !isHtml(attachment.mimeType) &&
+          !/\.(?:html?|xhtml)$/i.test(
+            attachment.fileName || attachment.linkName || attachment.displayName || "",
+          )
+        ) {
+          throw new Error("NTULearn returned a web page instead of the requested attachment.");
+        }
+        try {
+          return await response.body();
+        } catch {
+          throw new Error("Could not read the NTULearn attachment body.");
+        }
+      } finally {
+        await dispose(response);
       }
-    } finally {
-      await dispose(response);
+    }
+    throw new Error("NTULearn attachment redirect is invalid or exceeds its bound.");
+  } finally {
+    if (alternate) {
+      try {
+        await alternate.dispose();
+      } catch {
+        throw new Error("Could not release the NTULearn attachment request context.");
+      }
     }
   }
-  throw new Error("NTULearn attachment redirect is invalid or exceeds its bound.");
+}
+
+function attachmentRedirect(source: URL, location: string, campus: boolean): URL {
+  const target = parseUrl(location, source.href);
+  if (target) target.hash = "";
+  if (campus && isCampusUrl(target)) return target;
+
+  if (
+    target &&
+    target.protocol === "https:" &&
+    !target.port &&
+    !target.username &&
+    !target.password &&
+    target.pathname.startsWith(WEBDAV) &&
+    (campus
+      ? FILE_HOST.test(target.hostname) && target.pathname === source.pathname
+      : target.origin === source.origin)
+  ) {
+    return target;
+  }
+  throw new Problem(
+    "NTULearn returned an unsupported attachment redirect. Check for an upstream file-host change.",
+  );
+}
+
+async function openAlternateDownload(): Promise<APIRequestContext> {
+  try {
+    return await playwrightRequest.newContext();
+  } catch {
+    throw new Error("Could not open the NTULearn attachment request context.");
+  }
 }
 
 function isHtml(type: string | null | undefined): boolean {
