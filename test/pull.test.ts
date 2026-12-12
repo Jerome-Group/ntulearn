@@ -725,6 +725,9 @@ test("a gallery caption preview omits private cues when no local video is availa
   assert.equal(readFileSync(textPath, "utf8"), raw);
   await refresh();
   assert.equal(linkedText(destination), visible);
+  writeFileSync(textPath, "Changed captions");
+  await assert.rejects(refresh(), /captions changed/);
+  writeFileSync(textPath, raw);
   writeFileSync(visible, "My notes");
   await assert.rejects(refresh());
   assert.equal(readFileSync(visible, "utf8"), "My notes");

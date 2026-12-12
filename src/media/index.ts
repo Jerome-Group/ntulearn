@@ -1,5 +1,5 @@
 import { pathToFileURL } from "node:url";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { type Config, Problem, ready, type Site } from "../config.ts";
 import { inside, readBounded, publish, sha256, writeAtomic } from "../sync/files.ts";
 import type { MediaResult } from "./acquire.ts";
@@ -8,11 +8,13 @@ import {
   mediaDirectory,
   readReport,
   relativeMediaPath,
+  saveText,
   type Recording,
   type Report,
   verifyPairs,
 } from "./library.ts";
 import type { Capture } from "./provider.ts";
+import { withoutCue } from "./visual.ts";
 
 const filename = "Recordings.html";
 const escape = (text: string) =>
@@ -115,7 +117,7 @@ async function linkedPair(site: Site, r: Recording) {
       "\nVideo: " +
       pathToFileURL(movie).href +
       "\n\n" +
-      text.toString("utf8");
+      withoutCue(text.toString("utf8"));
   const name = join(
     mediaDirectory,
     r.videoSha256,
@@ -154,6 +156,16 @@ export async function verifyPublished(site: Site, report: Report, library: strin
       );
   }
   return count;
+}
+
+async function captionPreview(site: Site, path: string) {
+  const source = await inside(site.destination, relativeMediaPath(site, path));
+  const caption = await readBounded(source, 16 * 1024 * 1024);
+  if (!caption || basename(source) !== sha256(caption) + ".txt")
+    throw new Problem("Provider captions changed before indexing.");
+  const text = caption.toString("utf8");
+  const reading = withoutCue(text);
+  return reading === text ? source : (await saveText(dirname(source), reading)).textPath;
 }
 
 export async function offeringIndex(
@@ -197,7 +209,7 @@ export async function offeringIndex(
     ]
       .filter(Boolean)
       .join(" · ");
-    const action = r.textPath ? link(root, r.textPath, "Text") : "";
+    const action = r.textPath ? link(root, await captionPreview(site, r.textPath), "Text") : "";
     other.push(row(r.title, info, action));
   }
   await view(
