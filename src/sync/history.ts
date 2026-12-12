@@ -1,8 +1,9 @@
-import { lstat, mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { missing, Problem, type Site } from "../config.ts";
 import {
+  checkBytes,
   checkCourseBinding,
   count,
   digest,
@@ -49,7 +50,11 @@ const record = z.union([
 ]);
 export type Edition = Entry & { originalPath: string | null; fingerprint?: string };
 
-export async function history(root: string, id: string, records?: Set<string>) {
+export async function history(
+  root: string,
+  id: string,
+  options: { records?: Set<string>; resume?: boolean } = {},
+) {
   const path = await inside(root, join(HISTORY, digest.parse(id)));
   const names = (await readdir(path).catch(missing)) ?? [];
   if (names.length > 2048) throw new Problem("Too many source editions. Inspect the history.");
@@ -67,11 +72,23 @@ export async function history(root: string, id: string, records?: Set<string>) {
       throw new Problem("Unrecognized metadata in the source history.");
     }
     const body = await readBounded(file, 65536);
-    if (!body || name !== sha256(body) + ".json")
+    const pending = name.endsWith(".pending");
+    if (!body || name !== sha256(body) + (pending ? ".pending" : ".json"))
       throw new Problem("Source history damaged. Restore its original records.");
     const item = record.parse(JSON.parse(body.toString("utf8")));
     if (item.sourceIdentity !== id) throw new Problem("Source identity mismatch.");
-    records?.add(name.slice(0, 64));
+    if (pending) {
+      if (!options.resume) continue;
+      const final = name.slice(0, 64) + ".json";
+      const present = await lstat(await inside(root, item.relativePath)).catch(missing);
+      if (present) {
+        await checkBytes(root, item);
+        await publish(join(path, final), body);
+      }
+      await unlink(file);
+      if (!present || names.includes(final)) continue;
+    }
+    options.records?.add(name.slice(0, 64));
     const { schemaVersion, ...entry } = item;
     result.push({ ...entry, version: item.version ?? item.sha256 });
   }
@@ -110,7 +127,7 @@ async function checkRecords(site: Site, entries: Entry[], preserve: boolean) {
   const names = await readdir(await inside(root, HISTORY)).catch(missing);
   for (const id of names ?? []) {
     if (id === "Icon\r" || id === ".DS_Store") continue;
-    const editions = await history(root, id, files);
+    const editions = await history(root, id, { records: files });
     for (const entry of required.get(id) ?? []) {
       if (
         !editions.some(
@@ -174,6 +191,7 @@ export async function remember(
   entry: Entry,
   originalPath: string | null,
   fingerprint?: string,
+  stage: "pending" | "verified" = "verified",
 ) {
   const value = record.parse({
     schemaVersion: entry.kind === "attachment" ? 2 : 1,
@@ -184,5 +202,13 @@ export async function remember(
   const body = JSON.stringify(value) + "\n";
   const directory = await inside(root, join(HISTORY, entry.sourceIdentity));
   await mkdir(directory, { recursive: true });
-  await publish(join(directory, sha256(body) + ".json"), body);
+  const path = join(directory, sha256(body));
+  const pending = path + ".pending";
+  if (stage === "pending") {
+    await publish(pending, body);
+    return;
+  }
+  await publish(path + ".json", body);
+  const draft = await readBounded(pending, 65536);
+  if (draft?.equals(Buffer.from(body))) await unlink(pending);
 }

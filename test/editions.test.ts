@@ -74,8 +74,14 @@ test("no provenance never overwrites the occupant or resolves ambiguous numbered
   assert.notEqual(item.entry.relativePath, slides.path);
   assert.equal(await readFile(local, "utf8"), "authored");
   await writeFile(join(root, "03 Notes.pdf"), "other");
+  assert.deepEqual(await history(root, id), []);
+  const resumed = await prepare(root, slides, id, false, async () =>
+    assert.fail("redownload of retained bytes"),
+  );
+  assert.deepEqual(resumed.entry, item.entry);
+  assert.equal(await readFile(local, "utf8"), "authored");
   await assert.rejects(
-    prepare(root, slides, id, false, async () => Buffer.from("upstream")),
+    prepare(root, slides, sha256("unrecorded source"), false, async () => Buffer.from("upstream")),
     /Ambiguous/,
   );
   for (const path of [

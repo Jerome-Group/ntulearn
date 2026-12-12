@@ -80,6 +80,8 @@
           "local recording needs verified text",
           "a surviving manifest protects each source",
           "a partial import cannot forget",
+          "interrupted first publication",
+          "interruption before the first payload",
           "future roster recovery restores navigation"
         ],
         "chart": ".agents/skills/manual-library/pull.mmd",

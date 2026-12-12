@@ -16,6 +16,8 @@ NTULearn is read-only upstream. Every new site starts disconnected.
 
 Repeat the same pull after an interruption or correction. A stopped batch
 checks finished sites against its earlier receipts and bytes before resuming.
+For a file interrupted during publication, it checks the saved source digest
+against the file on disk before reusing it.
 A fresh pull revisits the sites and retries filing even when no source changed.
 Exit 75 means a writer is busy. Other nonzero results need attention. Check
 the site results, `recordings.json` and the filing report beside `statePath`.

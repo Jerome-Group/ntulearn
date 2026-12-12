@@ -8,7 +8,9 @@ scheduled entry point selects only the single opted-in site. When a site
 becomes readable, follow its new link from the library. Keep a local edit
 intact if it blocks the index update. After a partial import, remove an older
 source record. Require a failed offline check and zero repeat downloads.
-Restore the record and verify reuse.
+Restore the record and verify reuse. Stop the writer on each side of the
+first PDF link. Recover the PDF only when its bytes match the pending
+record. An annotation must survive the retry.
 
 Open the synthetic index and compare the recording and text hashes with
 `recordings.json`. Move the linked text aside. Verification must fail and

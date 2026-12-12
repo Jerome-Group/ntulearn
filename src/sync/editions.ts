@@ -5,7 +5,7 @@ import { entrySchema, type Entry, pathKey, relativePath } from "../evidence.ts";
 import type { Attachment } from "../ntulearn/client.ts";
 import type { Expected } from "./expected.ts";
 import { inside, publish, sha256 } from "./files.ts";
-import { type Edition, history } from "./history.ts";
+import { type Edition, history, remember } from "./history.ts";
 
 type Source = Extract<Expected, { id: string } | { itemId: string }>;
 type FileSource = Extract<Source, { kind: "attachment" }>;
@@ -167,8 +167,8 @@ export async function prepare(
   collides: boolean,
   download: Download,
 ): Promise<Candidate> {
-  relativePath.parse(file.path);
-  const past = await history(root, id);
+  await inside(root, relativePath.parse(file.path));
+  const past = await history(root, id, { resume: true });
   if (past.some((r) => r.kind !== file.kind)) throw new Problem("Conflicting source kind.");
   const stamp = file.kind === "attachment" ? fingerprint(file) : undefined;
   const mark = stamp?.hash;
@@ -216,13 +216,8 @@ export async function prepare(
   });
   const target = await inside(root, path);
   await mkdir(dirname(target), { recursive: true });
+  const originalPath = past.length ? original : held || collides ? null : file.path;
+  await remember(root, entry, originalPath, mark, "pending");
   const created = await publish(target, body);
-  return {
-    entry,
-    created,
-    record: {
-      originalPath: past.length ? original : held || collides ? null : file.path,
-      fingerprint: mark,
-    },
-  };
+  return { entry, created, record: { originalPath, fingerprint: mark } };
 }

@@ -340,6 +340,48 @@ test("a surviving manifest protects each source even if the receipt is lost", (t
   assert.equal(run("first", 0, "pull", "AB1234").results[0].transfers.bytes, 0);
 });
 
+test("interrupted first publication recovers the exact PDF without a second transfer", (t) => {
+  const { entries, root, run } = fixture(t);
+  const course = entries[0]!.destination;
+  run("stop-published", 42, "pull", "AB1234");
+  const files = () =>
+    readdirSync(course, { recursive: true, encoding: "utf8" }).filter((name) =>
+      name.endsWith(".pdf"),
+    );
+  const first = files();
+  assert.equal(first.length, 1);
+  assert(!existsSync(join(course, "Source manifest.json")));
+  const path = join(course, first[0]!);
+  const original = readFileSync(path);
+  writeFileSync(path, "Personal annotations");
+  assert.equal(run("repeat", 1, "pull", "AB1234").results[0].status, "partial");
+  assert.equal(readFileSync(path, "utf8"), "Personal annotations");
+  assert.deepEqual(files(), first);
+  writeFileSync(path, original);
+  const retry = run("repeat", 0, "pull", "AB1234").results[0];
+  assert.deepEqual(retry.transfers, { files: 0, bytes: 0 });
+  assert.deepEqual(files(), first);
+  assert.equal(
+    readFileSync(join(root, "requests.txt"), "utf8").match(/\/bbcswebdav\//g)?.length,
+    1,
+  );
+  assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].status, "complete");
+});
+
+test("interruption before the first payload leaves a recoverable empty destination", (t) => {
+  const { entries, run } = fixture(t);
+  run("stop-before", 42, "pull", "AB1234");
+  const course = entries[0]!.destination;
+  assert(
+    !readdirSync(course, { recursive: true, encoding: "utf8" }).some((name) =>
+      name.endsWith(".pdf"),
+    ),
+  );
+  assert.equal(run("repeat", 0, "pull", "AB1234").results[0].transfers.files, 1);
+  assert.equal(run("repeat", 0, "pull", "AB1234").results[0].transfers.files, 0);
+  assert.equal(run("repeat", 0, "verify", "AB1234").sites[0].status, "complete");
+});
+
 test("a partial import cannot forget an omitted attachment or a superseded edition", (t) => {
   const { root, entries, run } = fixture(t);
   const course = entries[0]!.destination;
