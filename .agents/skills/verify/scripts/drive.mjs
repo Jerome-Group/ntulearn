@@ -19,10 +19,6 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const SCRIPTS =
-  "capabilities health status library check check:syntax check:contracts login discover watchdog sync verify renumber test lint format format:check"
-    .split(" ")
-    .sort();
 const CASES = {
   doctor: [
     [["capabilities"], "missing-config", 0],
@@ -87,7 +83,10 @@ const CASES = {
     [["discover"], "missing-config", 1],
   ],
   copy: ["sync", "verify", "renumber"].map((command) => [[command, "all"], "missing-config", 1]),
-  watchdog: [[["watchdog"], "missing-config", 1]],
+  watchdog: [
+    [["watchdog"], "missing-config", 1],
+    [["watchdog"], "watchdog-absent-mount", 1],
+  ],
 };
 const PREREQUISITES = {
   session:
@@ -119,7 +118,10 @@ try {
       status: "verified-unreachable",
       attempted: CASES[journey].map(([args]) => args),
       prerequisites: PREREQUISITES[journey],
-      proof: "Missing-config boundary only; full upstream/mutation journey unrun.",
+      proof:
+        journey === "watchdog"
+          ? "Missing-config refusal and absent-Drive red digest publication; lock, retries, and upstream work unrun."
+          : "Missing-config boundary only; full upstream/mutation journey unrun.",
     };
   run.outcome = "passed";
 } catch (error) {
@@ -152,24 +154,42 @@ async function doctor() {
   for (const entry of CASES.doctor) await drive(entry);
 }
 
-async function observe(record, [args, kind, exit, code]) {
+async function observe(record, [args, kind, exit, code], root) {
   assert.equal(record.exitCode, exit);
-  if (args[0] === "library") {
+  const [command] = args;
+  if (command === "library") {
     observeLibrary(record, args, kind, code);
     return;
   }
-  if (!record.stdout) {
+  if (command === "media-worker") {
+    assert.equal(record.stdout, "", "usage writes only stderr");
     assert(
-      args[0] === "media-worker"
-        ? record.stderr.startsWith("Usage:") && !record.stderr.includes("media")
-        : record.stderr.includes("Copy config/courses.example.json"),
-      "expected refusal action",
+      record.stderr.startsWith("Usage:") && !record.stderr.includes("media"),
+      "expected usage",
     );
     return;
   }
+  if (
+    kind === "missing-config" &&
+    ["login", "discover", "sync", "verify", "renumber", "watchdog"].includes(command)
+  ) {
+    assert.equal(record.stdout, "", "missing-config refusal writes only stderr");
+    assert.equal(
+      record.stderr,
+      `No ${record.environment.NTULEARN_CONFIG_PATH}. Copy config/courses.example.json to it and edit it.\n`,
+      "expected actionable refusal for the configured path",
+    );
+    return;
+  }
+  assert.equal(record.stderr, "", "structured response writes only stdout");
+  assert(record.stdout, "expected JSON response");
   const value = JSON.parse(record.stdout);
+  if (kind === "watchdog-absent-mount") {
+    await observeWatchdog(value, record, root);
+    return;
+  }
   assert.equal(value.schemaVersion, 1);
-  if (value.commands) {
+  if (command === "capabilities" && exit === 0) {
     if (args[1])
       assert.deepEqual(
         value.commands.map((entry) => entry.id),
@@ -177,13 +197,15 @@ async function observe(record, [args, kind, exit, code]) {
       );
     else {
       const manifest = JSON.parse(await readFile(join(ROOT, "package.json"), "utf8"));
-      assert.deepEqual(Object.keys(manifest.scripts).sort(), SCRIPTS);
-      assert.deepEqual(value.commands.map((entry) => entry.script).sort(), SCRIPTS);
+      assert.deepEqual(
+        value.commands.map((entry) => entry.script).sort(),
+        Object.keys(manifest.scripts).sort(),
+      );
       assert(!value.features.some((entry) => /media|transcript/.test(entry.id)));
       assert.equal(value.configuration.overrideEnvironmentVariable, "NTULEARN_CONFIG_PATH");
     }
   } else {
-    assert.equal(value.command, args[0]);
+    assert.equal(value.command, command, "expected command result");
     assert.equal(value.exitCode, exit);
     assert.equal(value.status, ["passed", "failed", "blocked"][exit]);
     if (code)
@@ -230,7 +252,15 @@ async function observe(record, [args, kind, exit, code]) {
         record.privateEvidence = { directory, ...retained };
       }
     }
-    if (args[0] === "status" && kind !== "missing-config" && !kind.startsWith("config-")) {
+    if (command === "status" && code === "CONFIG_UNAVAILABLE") {
+      assert.deepEqual(
+        value.checks.map(({ id }) => id),
+        ["configuration"],
+        "unavailable configuration reports no receipt counters",
+      );
+      assert.deepEqual(value.checks[0].evidence, {});
+      assert.deepEqual(value.evidence, {});
+    } else if (command === "status") {
       const receipts = value.checks.find((entry) => entry.id === "sync-receipts");
       const counter =
         {
@@ -258,6 +288,56 @@ async function observe(record, [args, kind, exit, code]) {
       assert.equal(value.checks.find((entry) => entry.id === "session-validity").status, "unrun");
     assert(!value.checks.some((entry) => /media|runtime/.test(entry.id)));
   }
+}
+
+async function observeWatchdog(digest, record, root) {
+  assert.equal(digest.verdict, "red");
+  assert.equal(
+    digest.message,
+    "Drive not mounted — no run attempted; mount Google Drive, then run: npm run watchdog",
+  );
+  assert.equal(new Date(digest.timestamp).toISOString(), digest.timestamp);
+  assert.match(digest.runLog, /^logs\/[A-Za-z0-9-]+\.json$/);
+
+  const runLogPath = join("state", digest.runLog);
+  const published = new Map([
+    [join("state", "latest.json"), "file"],
+    [join("state", "logs"), "directory"],
+    [runLogPath, "file"],
+  ]);
+  record.after = await snapshot(root);
+  assert.deepEqual(
+    new Map(
+      record.after.filter(({ path }) => published.has(path)).map(({ path, type }) => [path, type]),
+    ),
+    published,
+    "only regular digest and run-log files were published",
+  );
+  assert.deepEqual(
+    record.after.filter(({ path }) => !published.has(path)),
+    record.before,
+    "fixture modes and hashes unchanged outside watchdog publication",
+  );
+
+  const latest = JSON.parse(await readFile(join(root, "state", "latest.json"), "utf8"));
+  assert.deepEqual(latest, digest, "latest.json matches stdout");
+  const log = JSON.parse(await readFile(join(root, runLogPath), "utf8"));
+  assert.equal(log.version, 1);
+  assert.equal(log.startedAt, digest.timestamp);
+  assert.equal(log.finishedAt, digest.timestamp);
+  assert.deepEqual(log.verdict, { verdict: digest.verdict, message: digest.message });
+  assert.equal(log.attempts, 0);
+  assert.deepEqual(log.attemptResults, []);
+  assert.equal(log.sync, null);
+  assert.equal(log.verify, null);
+  const driveMount = { path: join(root, "Drive"), present: false };
+  assert.deepEqual(log.preChecks, {
+    driveMount,
+    destinations: [],
+    history: [{ attempt: 0, ready: false, driveMount, destinations: [] }],
+  });
+  record.watchdogRunLog = log;
+  record.assertions.push("red digest matches latest.json and the persisted zero-attempt run log");
 }
 
 function observeLibrary(record, args, kind, code) {
@@ -388,24 +468,27 @@ async function fixture(root, kind) {
   }
   if (kind.startsWith("library-")) return libraryFixture(root, kind, path);
   const profile = join(root, "profile"),
-    destination = join(root, "Drive", "course"),
+    driveMountPath = join(root, "Drive"),
+    destination = join(driveMountPath, "course"),
     state = join(root, "state");
-  await mkdir(profile, { mode: 0o700 });
-  await chmod(profile, kind === "unsafe-profile" ? 0o755 : 0o700);
-  await mkdir(destination, { recursive: true });
+  if (kind !== "watchdog-absent-mount") {
+    await mkdir(profile, { mode: 0o700 });
+    await chmod(profile, kind === "unsafe-profile" ? 0o755 : 0o700);
+    await mkdir(destination, { recursive: true });
+  }
   await mkdir(state);
   let configuredDestination = destination;
   if (kind.startsWith("destination-")) {
     const target = kind === "destination-escape" ? join(root, "outside") : destination;
     await mkdir(target, { recursive: true });
-    configuredDestination = join(root, "Drive", "alias");
+    configuredDestination = join(driveMountPath, "alias");
     await symlink(target, configuredDestination);
   }
   if (kind === "profile-alias") await symlink(profile, join(root, "profile-alias"));
   await json(path, {
     profilePath: kind === "profile-alias" ? join(root, "profile-alias") : profile,
     statePath: join(state, "state.json"),
-    driveMountPath: join(root, "Drive"),
+    driveMountPath,
     courses: [
       {
         key: "VERIFY_PRIVATE_FIXTURE",
@@ -414,6 +497,7 @@ async function fixture(root, kind) {
       },
     ],
   });
+  if (kind === "watchdog-absent-mount") return path;
   await writeFile(join(destination, "owner-note.txt"), "Synthetic fixture.\n");
   const timestamp = new Date(
     Date.now() - (kind === "old-receipt" ? 72 * 3600000 : 1000),
@@ -433,6 +517,9 @@ async function fixture(root, kind) {
   await json(join(state, "latest.json"), {
     verdict: kind === "red-digest" ? "red" : "green",
     timestamp: new Date(Date.now() - (kind === "old-digest" ? 72 * 3600000 : 1000)).toISOString(),
+    message: "VERIFY_PRIVATE_DIGEST_MESSAGE",
+    runLog: "logs/VERIFY_PRIVATE_DIGEST_PATH.json",
+    logTail: "VERIFY_PRIVATE_DIGEST_LOG",
   });
   if (/^(receipt|digest)-(alias|fifo|oversized)$/.test(kind)) {
     const receipt = kind.startsWith("receipt-");
@@ -548,26 +635,30 @@ async function drive(entry) {
     );
     record.assertions.push("child settled without timeout or signal");
     assert(
-      !/VERIFY_PRIVATE_FIXTURE|_verification_fixture_[12]/.test(record.stdout),
-      "stdout excludes upstream identifiers",
+      !/VERIFY_PRIVATE_FIXTURE|_verification_fixture_[12]|VERIFY_PRIVATE_DIGEST_/.test(
+        record.stdout,
+      ),
+      "stdout excludes upstream identifiers and private digest fields",
     );
     if (args[0] !== "library")
       assert(!record.stdout.includes(root), "operational output excludes private paths");
     record.assertions.push(
       args[0] === "library"
         ? "private local output excludes upstream identifiers"
-        : "stdout excludes private fixture identifiers and paths",
+        : "stdout excludes private fixture identifiers, paths, and digest fields",
     );
-    await observe(record, entry);
-    record.assertions.push("expected command response, schema, exit and observations");
+    await observe(record, entry, root);
+    record.assertions.push("expected command response, exit and observations");
   } catch (error) {
     record.error = error.message;
   } finally {
     try {
       if (!run.unsettled) {
-        record.after = await snapshot(root);
-        assert.deepEqual(record.after, record.before, "fixture modes and hashes unchanged");
-        record.assertions.push("fixture modes and hashes unchanged");
+        record.after ??= await snapshot(root);
+        if (kind !== "watchdog-absent-mount") {
+          assert.deepEqual(record.after, record.before, "fixture modes and hashes unchanged");
+          record.assertions.push("fixture modes and hashes unchanged");
+        }
       }
     } finally {
       if (!run.unsettled) await rm(root, { recursive: true, force: true });

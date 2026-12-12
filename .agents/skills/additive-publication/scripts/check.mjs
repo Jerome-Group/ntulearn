@@ -181,16 +181,14 @@ try {
   const head = await run("git", ["rev-parse", "HEAD"], root);
   summary.head = head.stdout.trim();
   const sources = await snapshot(root, skill, evidence);
-  await native(sources, "native-pristine");
-  await model("model-pristine");
   if (process.argv.includes("--self-test")) {
     await native(sources, "native-replace", "replace");
     await native(sources, "native-truncate", "truncate");
     await model("model-replace", "FirstOccupantPreserved");
     await model("model-truncate", "SuccessfulBytesComplete");
-    await model("model-final-pristine");
-    await native(sources, "native-final-pristine");
   }
+  await model("model-pristine");
+  await native(sources, "native-pristine");
   summary.outcome = "passed";
 } catch (error) {
   summary.error = error.stack;
