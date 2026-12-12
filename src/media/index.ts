@@ -4,6 +4,7 @@ import { type Config, Problem, ready, type Site } from "../config.ts";
 import { inside, readBounded, publish, sha256, writeAtomic } from "../sync/files.ts";
 import type { MediaResult } from "./acquire.ts";
 import {
+  allPairs,
   mediaDirectory,
   readReport,
   relativeMediaPath,
@@ -81,38 +82,54 @@ export async function view(root: string, title: string, body: string) {
 async function linkedPair(site: Site, r: Recording) {
   const label = [
     r.week ? "Week " + r.week : "Week unknown",
-    r.date || "Session date unknown",
+    r.dateBasis
+      ? r.date + " (teaching Monday, recording date unknown)"
+      : r.date || "Session date unknown",
     r.purpose,
   ]
     .filter(Boolean)
     .join(" · ");
 
   const root = site.destination;
-  const path = await inside(root, relativeMediaPath(site, r.textPath));
+  const visual = !!r.markdownPath;
+  const path = await inside(root, relativeMediaPath(site, r.markdownPath ?? r.textPath));
   const text = await readBounded(path, 16 * 1024 * 1024);
-  if (!text || sha256(text) !== r.textSha256)
+  if (!text || sha256(text) !== (r.markdownSha256 ?? r.textSha256))
     throw new Problem("Transcript changed before indexing.");
   const movie = await inside(root, relativeMediaPath(site, r.videoPath));
-  const body =
-    site.key +
-    " · " +
-    r.title +
-    "\n" +
-    label +
-    "\nVideo: " +
-    pathToFileURL(movie).href +
-    "\n\n" +
-    text.toString("utf8");
+  const video = pathToFileURL(movie).href.replaceAll("(", "%28").replaceAll(")", "%29");
+  const body = visual
+    ? "# " +
+      escape(site.key + " · " + r.title).replace(/[\[\]\\*_\x60]/g, "\\$&") +
+      "\n\n" +
+      escape(label) +
+      "\n\n[Play local video](" +
+      video +
+      ")\n\n" +
+      text.toString("utf8")
+    : site.key +
+      " · " +
+      r.title +
+      "\n" +
+      label +
+      "\nVideo: " +
+      pathToFileURL(movie).href +
+      "\n\n" +
+      text.toString("utf8");
   const name = join(
     mediaDirectory,
     r.videoSha256,
-    "Transcript " + sha256(body).slice(0, 16) + ".txt",
+    "Transcript " + sha256(body).slice(0, 16) + (visual ? ".md" : ".txt"),
   );
   const target = await inside(root, name);
   return {
     target,
     body,
-    html: row(r.title, label, link(root, r.videoPath, "Video") + link(root, target, "Text")),
+    html: row(
+      r.title,
+      label,
+      link(root, r.videoPath, "Video") + link(root, target, visual ? "Markdown" : "Text"),
+    ),
   };
 }
 
@@ -127,7 +144,7 @@ export async function verifyPublished(site: Site, report: Report, library: strin
   }
   const index = await readIndex(path);
   if (!index) throw new Problem("Missing Recordings.html. Repeat the pull.");
-  for (const item of report.recordings) {
+  for (const item of allPairs(report)) {
     const pair = await linkedPair(site, item);
     const expected = Buffer.from(pair.body);
     const text = await readBounded(pair.target, expected.length);
@@ -148,7 +165,7 @@ export async function offeringIndex(
 ) {
   const root = site.destination;
   const pairs = [];
-  for (const r of report.recordings) {
+  for (const r of allPairs(report)) {
     const pair = await linkedPair(site, r);
     await publish(pair.target, pair.body);
     pairs.push(pair.html);
@@ -156,7 +173,7 @@ export async function offeringIndex(
   const other = [],
     excluded = [];
   for (const [id, r] of players) {
-    if (paired.has(id) || report.recordings.some((pair) => pair.id === id)) continue;
+    if (paired.has(id) || allPairs(report).some((pair) => pair.id === id)) continue;
     if (typeof r === "string") {
       other.push(row(id, r, ""));
       continue;
@@ -228,7 +245,7 @@ export async function libraryIndex(config: Config) {
       const info = report
         ? report.status === "refused"
           ? "Access refused"
-          : report.recordings.length + " local pairs · " + report.status
+          : allPairs(report).length + " local pairs · " + report.status
         : "No media check yet";
       rows.push(
         row(

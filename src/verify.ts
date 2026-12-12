@@ -69,6 +69,8 @@ export async function verify(config: Config, key?: string) {
               status: report.status,
               pairs: await verifyPublished(site, report, config.libraryRoot),
               issues: report.errors.length,
+              libraryOnly: report.libraryOnly?.length ?? 0,
+              lessons: report.recordings.filter((r) => r.markdownPath).length,
             }
           : config.libraryRoot
             ? { status: "unchecked" }

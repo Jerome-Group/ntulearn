@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import { Problem, type Site } from "../config.ts";
+import { Problem, type Site, type VisualReader } from "../config.ts";
 import type { CourseSnapshot, openClient } from "../ntulearn/client.ts";
 import { SessionRequired } from "../ntulearn/session.ts";
 import { readSnapshot } from "../evidence.ts";
 import { inside, inspectFile } from "../sync/files.ts";
 import { courseMedia, type Embed, retainedCandidates } from "./embeds.ts";
 import {
+  allPairs,
   localVideos,
   mediaDirectory,
   prepareRecordings,
@@ -103,9 +104,8 @@ export async function supplied(site: Site, player: Capture) {
     title: player.title,
     context: "",
     duration: player.duration,
-    captions: player.textIssues?.length
-      ? undefined
-      : player.assets.find((a) => ["txt", "vtt", "srt"].includes(a.type))?.path,
+    captions: player.assets.find((a) => ["vtt", "srt", "txt"].includes(a.type))?.path,
+    timings: player.assets.find((a) => a.type === "json")?.path,
   };
 }
 
@@ -146,9 +146,8 @@ async function reconcile(
       selected.set(localMatch.path, {
         ...localMatch,
         duration: result.duration,
-        captions: result.textIssues?.length
-          ? undefined
-          : result.assets.find((a) => ["vtt", "srt", "txt"].includes(a.type))?.path,
+        captions: result.assets.find((a) => ["vtt", "srt", "txt"].includes(a.type))?.path,
+        timings: result.assets.find((a) => a.type === "json")?.path,
       });
       continue;
     }
@@ -191,6 +190,7 @@ export async function acquire(
   snapshot: CourseSnapshot,
   attempt: string,
   signal?: AbortSignal,
+  reader?: VisualReader | "scheduled",
 ) {
   const receipt = await readSnapshot(site, new Date().toISOString(), false);
   if (
@@ -228,8 +228,13 @@ export async function acquire(
   for (const e of entries) if (!players.has(e.id)) accept(e.id, "Embedded player not inspected.");
   signal?.throwIfAborted();
   const { sources, links } = await reconcile(site, local, entries, players, report, metrics);
-  const result = await prepareRecordings(library, site, sources, report, () =>
-    signal?.throwIfAborted(),
+  const result = await prepareRecordings(
+    library,
+    site,
+    sources,
+    report,
+    () => signal?.throwIfAborted(),
+    reader,
   );
   const summaryResult = {
     ...metrics,
@@ -239,7 +244,7 @@ export async function acquire(
   };
   const paired = new Set(
     [...links]
-      .filter(([, path]) => report.recordings.some((item) => item.videoPath === path))
+      .filter(([, path]) => allPairs(report).some((item) => item.videoPath === path))
       .map(([id]) => id),
   );
   await offeringIndex(site, report, summaryResult, players, paired);
@@ -260,15 +265,16 @@ export async function unavailable(site: Site, issue: unknown, refused = false) {
     siteId: site.siteId,
     status,
     recordings: previous?.recordings ?? [],
+    libraryOnly: previous?.libraryOnly,
     errors: [message],
   };
   await saveReport(site, report);
   const result = {
     ...summary(site),
     status: report.status,
-    ready: report.recordings.length,
+    ready: allPairs(report).length,
     unresolved: 1,
   };
-  if (previous?.recordings.length) await offeringIndex(site, report, result, new Map(), new Set());
+  if (result.ready) await offeringIndex(site, report, result, new Map(), new Set());
   return result;
 }

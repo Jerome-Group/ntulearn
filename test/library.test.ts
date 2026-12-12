@@ -8,6 +8,7 @@ import { retained, supplied } from "../src/media/acquire.ts";
 import { downloadUrlAllowed, type Capture } from "../src/media/provider.ts";
 import { addSites } from "../src/pull.ts";
 import { sha256 } from "../src/sync/files.ts";
+import { localVideo } from "../src/media/library.ts";
 
 test("a private library never silently re-creates a missing or swapped site", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "private-"));
@@ -132,4 +133,15 @@ test("same-duration players on one page need a verified edition and player bindi
   assert(!downloadUrlAllowed(new URL("https://example.org@ntu-sg.zoom.us/redirect"), "Zoom"));
   assert(downloadUrlAllowed(new URL("https://ntulearnv1.ntu.edu.sg/attachment")));
   assert(downloadUrlAllowed(new URL("https://ntu-sg.zoom.us/recording"), "Zoom"));
+});
+
+test("repeated topic numbers retain the lecture number before a filename separator", () => {
+  const title = (n: string) =>
+    localVideo(
+      "03 Video Lectures/01 Lecture " +
+        n +
+        "_ Subtitle/02 Video Lecture_ Topic 1 - Introduction.mp4",
+    ).title;
+  assert.equal(title("01"), "Lecture 01 · Topic 1 - Introduction");
+  assert.equal(title("03"), "Lecture 03 · Topic 1 - Introduction");
 });

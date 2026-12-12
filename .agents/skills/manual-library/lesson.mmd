@@ -1,0 +1,8 @@
+stateDiagram-v2
+  new --> interrupted: stop after body
+  interrupted --> complete: resume from captured response
+  complete --> complete: changed caption and isolated schedule
+  complete --> invalid: figure changed
+  invalid --> complete: restore exact image
+  complete --> invalid: receipt missing
+  invalid --> complete: restore receipt

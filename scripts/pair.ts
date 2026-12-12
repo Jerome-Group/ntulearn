@@ -6,7 +6,9 @@ import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { manifestSchema, MANIFEST } from "../src/evidence.ts";
 
-const [path] = process.argv.slice(2);
+import { visualFixture, captions } from "../test/support/board.ts";
+const [path, mode] = process.argv.slice(2);
+assert(!mode || mode === "--lesson");
 assert(path && isAbsolute(path) && !existsSync(path), "Choose a new absolute scratch directory");
 mkdirSync(path, { mode: 0o700 });
 const root = realpathSync(path);
@@ -31,6 +33,34 @@ for (const edition of ["first", "revised", "future"]) {
       flag: "wx",
       mode: 0o600,
     });
+  const fixture = mode ? visualFixture(target) : null;
+  const lesson = join(courses[1]!.destination, "Week 8 Tutorial 2026-10-06");
+  if (fixture) {
+    const film = spawnSync("ffmpeg", [
+      "-v",
+      "error",
+      "-nostdin",
+      "-f",
+      "lavfi",
+      "-i",
+      "nullsrc=s=400x300:r=2,geq=lum='if(between(X,40,360)*between(Y,30,270)*gte(Y,0.75*(X-40)+30),80,220)':cb=128:cr=128",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=330:sample_rate=16000",
+      "-t",
+      "8",
+      "-c:v",
+      "libx264",
+      "-threads",
+      "1",
+      "-c:a",
+      "aac",
+      lesson + ".mp4",
+    ]);
+    assert.equal(film.status, 0, String(film.stderr));
+    writeFileSync(lesson + ".vtt", captions);
+  }
   writeFileSync(
     config,
     JSON.stringify(
@@ -39,6 +69,7 @@ for (const edition of ["first", "revised", "future"]) {
         statePath: join(target, "runtime", "state.json"),
         driveMountPath: target,
         libraryRoot,
+        visualReader: fixture?.visualReader,
         courses,
       },
       null,
@@ -67,6 +98,15 @@ for (const edition of ["first", "revised", "future"]) {
     [1, 1],
   );
   assert(!existsSync(join(target, "runtime", "latest.json")));
+  const lessonFile = join(courses[1]!.destination, "recordings.json");
+  const read = () => JSON.parse(readFileSync(lessonFile, "utf8")).recordings[0];
+  const initial = fixture ? read() : null;
+  if (fixture) {
+    assert(initial?.markdownSha256 && initial.assets.length === 1);
+    writeFileSync(lesson + ".vtt", captions.replace("triangle", "blue triangle"));
+    run("tutorial", "pull", "all");
+    assert.deepEqual(read(), initial);
+  }
   if (edition === "revised") {
     const change = run("correction", "pull", "all");
     assert.deepEqual(
@@ -88,6 +128,10 @@ for (const edition of ["first", "revised", "future"]) {
     assert.equal(status.due, "complete");
   }
   run(edition === "first" ? "tutorial" : "correction", "verify", "all");
+  if (fixture) {
+    assert.deepEqual(read(), initial);
+    assert.equal(readFileSync(fixture.calls, "utf8"), "read\n");
+  }
   const file = join(courses[0]!.destination, MANIFEST);
   const item = manifestSchema
     .parse(JSON.parse(readFileSync(file, "utf8")))
