@@ -65,7 +65,7 @@ const routes = {
   ],
   watchdog: [
     ["src/watchdog/run.mjs", "src/watchdog/verdict.mjs"],
-    ["test/watchdog-run.test.mjs", "test/watchdog.test.mjs"],
+    ["test/watchdog-run.test.mjs", "test/watchdog-child.test.mjs", "test/watchdog.test.mjs"],
   ],
   library: [
     [
@@ -80,6 +80,8 @@ const routes = {
   capabilities: [
     [
       "src/capabilities/index.mjs",
+      "src/capabilities/contracts.mjs",
+      "src/cli.mjs",
       "src/capabilities/check.mjs",
       "src/capabilities/check-capture.mjs",
       "src/capabilities/check-evidence.mjs",
@@ -180,7 +182,14 @@ const commands = [
     { ...live, writes: ["student-session"] },
     { risk: "session" },
   ),
-  command("discover", "discover", "discovery", livePrerequisites, live, { risk: "live-session" }),
+  command(
+    "discover",
+    "discover",
+    "discovery",
+    ["configured-profile", "Owner-approval", "saved-student-session"],
+    live,
+    { risk: "live-session" },
+  ),
   command(
     "sync",
     "sync",

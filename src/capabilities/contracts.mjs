@@ -3,6 +3,13 @@ import { join } from "node:path";
 import { capabilityIndex } from "./index.mjs";
 import { observation } from "./result.mjs";
 
+const tools = new Map([
+  ["test", "node --test"],
+  ["lint", "eslint ."],
+  ["format", "prettier --write ."],
+  ["format:check", "prettier --check ."],
+]);
+
 export async function checkContracts(
   root,
   { read = readFile, inspect = lstat, exists = access, index = capabilityIndex() } = {},
@@ -11,13 +18,17 @@ export async function checkContracts(
   const packageJson = JSON.parse(await read(join(root, "package.json"), "utf8"));
   const scripts = Object.keys(packageJson.scripts).sort();
   const indexed = index.commands.map((command) => command.script).sort();
+  const routed = indexed.every((name) => {
+    const target = tools.get(name) ?? "node src/cli.mjs " + name.replaceAll(":", " ");
+    return packageJson.scripts[name] === target;
+  });
   checks.push(
     observation(
       "command-index",
-      scripts.join("\0") === indexed.join("\0") ? "passed" : "failed",
+      routed && scripts.join("\0") === indexed.join("\0") ? "passed" : "failed",
       "COMMAND_SCRIPT_PARITY",
-      "Every npm script must have exactly one classified capability.",
-      "Update the command index and its regression when a command changes.",
+      "Each npm script must invoke its classified command.",
+      "Restore the matching CLI route or update the tool mapping and capability together.",
     ),
   );
   let missing = 0;

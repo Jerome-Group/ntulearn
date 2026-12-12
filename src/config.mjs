@@ -5,7 +5,7 @@ const CONFIG_PATH = "config/courses.json";
 const EXAMPLE_PATH = "config/courses.example.json";
 const DEFAULT_PROFILE_PATH = ".data/chrome-profile";
 const DEFAULT_STATE_PATH = ".data/state.json";
-export const INITIAL_WATCHDOG_TIMEOUT_MS = 15 * 60 * 1000;
+export const DEFAULT_WATCHDOG_TIMEOUT_MS = 20 * 60 * 1000;
 const REQUIRED_FIELDS = ["key", "courseId", "destination"];
 const ALL = "all";
 const OWN_FOLDER = "Give each NTULearn site its own folder.";
@@ -58,15 +58,10 @@ async function readCourses(courses, root) {
     const missing = REQUIRED_FIELDS.filter((field) => !course[field]);
     if (missing.length) throw new Error(`A course in ${CONFIG_PATH} has no ${missing.join(", ")}.`);
 
-    // Lower-cased because `selectCourses` matches that way, so two keys differing only in case are
-    // one key at the command line and `sync -- ab1234` would run both courses.
     const key = course.key.toLowerCase();
     if (keys.has(key)) throw new Error(`Duplicate course key: ${course.key}`);
     keys.add(key);
 
-    // `resolve` leaves an absolute path absolute and normalises it either way, which the
-    // comparison below depends on: a trailing separator or a `..` segment in a hand-edited path
-    // would otherwise make one folder read as two.
     const destination = resolve(root, course.destination);
     claim(claimed, course.key, destination);
     claim(physical, course.key, await physicalDestination(destination));
@@ -115,7 +110,7 @@ function readDriveMountPath(path, root) {
 }
 
 function readWatchdogTimeout(timeout) {
-  const value = timeout ?? INITIAL_WATCHDOG_TIMEOUT_MS;
+  const value = timeout ?? DEFAULT_WATCHDOG_TIMEOUT_MS;
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(
       `watchdogTimeoutMs in ${CONFIG_PATH} must be a positive integer. Set it in milliseconds.`,
@@ -124,30 +119,20 @@ function readWatchdogTimeout(timeout) {
   return value;
 }
 
-// Two courses writing into one tree interleave their numbered folders, and a sync never deletes
-// (ADR-0003) — so the tangle is permanent, and undoing it is hand work in somebody's own Drive.
-// A destination nested inside another is the same fault: it is a tree both courses write.
 function claim(claimed, key, destination) {
-  const folder = comparable(destination);
+  const folder = destination.toLowerCase();
   for (const [taken, claim] of claimed) {
     if (taken === folder) {
       throw new Error(
         `Courses ${claim.key} and ${key} share a destination: ${destination}. ${OWN_FOLDER}`,
       );
     }
-    if (contains(folder, taken)) throw nestingError(claim.key, claim.path, key, destination);
-    if (contains(taken, folder)) throw nestingError(key, destination, claim.key, claim.path);
+    if (containsConfiguredFolder(folder, taken))
+      throw nestingError(claim.key, claim.path, key, destination);
+    if (containsConfiguredFolder(taken, folder))
+      throw nestingError(key, destination, claim.key, claim.path);
   }
   claimed.set(folder, { key, path: destination });
-}
-
-// Lower-cased for the same reason the key is, and for a heavier consequence: macOS and Google
-// Drive are both case-insensitive, so `…/NTULearn` and `…/ntulearn` are one folder there and would
-// interleave. Refusing a pair that a case-sensitive filesystem would have kept apart costs a
-// clearer configuration; accepting one that this filesystem merges costs the tangle ADR-0003
-// cannot undo.
-function comparable(destination) {
-  return destination.toLowerCase();
 }
 
 function nestingError(inner, innerPath, outer, outerPath) {
@@ -156,9 +141,6 @@ function nestingError(inner, innerPath, outer, outerPath) {
   );
 }
 
-// Deliberately not `safeResolve`'s containment test in `src/sync/paths.mjs`, which the two look
-// alike enough to share: that one keeps a written path from escaping its root and must stay exact,
-// and this one asks whether two configured folders overlap on the filesystem in hand.
-function contains(folder, other) {
+function containsConfiguredFolder(folder, other) {
   return other.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
 }
