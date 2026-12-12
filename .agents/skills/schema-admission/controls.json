@@ -1,1 +1,10 @@
-["missing-important-flow-chart", "unindexed-npm-command"]
+[
+  "unindexed-npm-command",
+  "offline-runs-live",
+  "decoy-cli",
+  "substituted-journey",
+  "substituted-formal-suite",
+  "substituted-skill-inputs",
+  "missing-important-flow-chart",
+  "missing-owned-binding"
+]

@@ -5,5 +5,7 @@
   "omitted-chart-edge-publication",
   "unsupported-chart-edge-publication",
   "omitted-chart-edge-renumber",
-  "unsupported-chart-edge-renumber"
+  "unsupported-chart-edge-renumber",
+  "omitted-chart-edge-import",
+  "unsupported-chart-edge-import"
 ]

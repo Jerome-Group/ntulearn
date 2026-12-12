@@ -18,11 +18,6 @@ const ANNOUNCEMENTS_FOLDER = "Announcements";
 const DESTINATION_ROOT = { trail: "", segments: [] };
 const ANNOUNCEMENTS = { trail: ANNOUNCEMENTS_FOLDER, segments: [ANNOUNCEMENTS_FOLDER] };
 
-// Everything a course is expected to hold, and where each part of it belongs. A sync writes what
-// this yields and `verify` looks for it, so neither can expect a file the other has never heard of
-// — the drift a shared placement alone does not prevent (ADR-0005). Each document is yielded with
-// the text a run would write, because a walk that only named the paths could still disagree with
-// the one that produced the content.
 export async function* expectedFiles({ client, courseId, snapshot }) {
   yield {
     kind: "document",
@@ -64,9 +59,6 @@ export async function* expectedFiles({ client, courseId, snapshot }) {
   }
 }
 
-// A folder is a directory on disk whether or not it says anything, and the directory is its trace
-// (ADR-0006). Its document is conditional, so what is expected of it has to be too — ADR-0005's
-// amended second section is why.
 function* expectedOfFolder(item, placement) {
   yield { kind: "folder", placement };
 
@@ -102,9 +94,6 @@ async function* expectedOfItem({ client, courseId, item, placement }) {
     };
   }
 
-  // The file an item carries is its own trace, so a document beside it would be a second one — and
-  // an attachment that fails to download is the case `verify` is there for (ADR-0006). What is left
-  // is an item the destination would otherwise hold nothing at all for.
   if (page || attached) return;
   yield {
     kind: "uncopied",

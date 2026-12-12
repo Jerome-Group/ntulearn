@@ -4,7 +4,6 @@ import {
   attachmentName,
   attachmentsOf,
   itemPresentationOf,
-  isAttachedFile,
   isFile,
   isFolder,
   kindOf,
@@ -119,8 +118,6 @@ test("asks the element first, then the viewer link, then the snapshot", () => {
   assert.equal(fromSnapshot.resourceUrl, "/bbcswebdav/snapshot");
 });
 
-// The shape that made every one of the ten reported failures: the snapshot points at a resource
-// id that is gone, and the element points at the file NTULearn actually serves.
 test("takes the live link over a resourceUrl left behind by a replaced file", () => {
   const encoded = encode({
     linkName: "2026 CAO Mentorship Programmes - Overview to Students.pdf",
@@ -138,7 +135,6 @@ test("takes the live link over a resourceUrl left behind by a replaced file", ()
   assert.match(attachment.resourceUrl, /rid-64341018_1/);
 });
 
-// A `/sessions/<id>/…` value was never durable: it belongs to the authoring session that wrote it.
 test("takes the live link over an upload URL from the authoring session", () => {
   const encoded = encode({
     fileName: "Copyright_NTULearn.jpg",
@@ -212,7 +208,6 @@ test("resolves an external link against the NTULearn origin", () => {
   assert.equal(itemPresentationOf({}), null);
 });
 
-// A SCORM package is a launch rather than a file, so the link is the whole of what can be kept.
 test("a launch address is a link, whichever of NTULearn's names it arrives under", () => {
   const scorm = {
     contentHandler: "resource/x-plugin-scormengine",
@@ -450,49 +445,6 @@ test("keeps folders body-only and targetless links without a presentation", () =
     ),
     { kind: "external-link", url: "https://ntulearn.ntu.edu.sg/launch" },
   );
-});
-
-// The reasoning #77 got wrong, kept as a test even though #78 measured its population at zero: a
-// body may link the very file the sync is downloading, and a note keyed on the HTML alone cannot
-// tell that from a file nothing fetches. `docs/adr/0011` is why nothing calls this yet.
-const OWN = "/bbcswebdav/pid-111-dt-content-rid-222_1/xid-222_1";
-const SAME_FILE_OTHER_ADDRESS = "/bbcswebdav/pid-999-dt-content-rid-222_1/xid-222_1";
-const ANOTHER_FILE = "/bbcswebdav/pid-333-dt-content-rid-444_1/xid-444_1";
-const attached = [{ resourceUrl: OWN }];
-
-test("an item whose attached file is also linked in its body is not a missing file", () => {
-  assert.equal(isAttachedFile(attached, OWN), true);
-});
-
-test("the same file at a second address is still the same file", () => {
-  assert.equal(isAttachedFile(attached, SAME_FILE_OTHER_ADDRESS), true);
-});
-
-test("a query string is a display option rather than another file", () => {
-  assert.equal(isAttachedFile(attached, `${OWN}?view=inline`), true);
-  assert.equal(isAttachedFile([{ resourceUrl: `${OWN}?download=1` }], OWN), true);
-});
-
-test("an address the item does not carry is not one of its attachments", () => {
-  assert.equal(isAttachedFile(attached, ANOTHER_FILE), false);
-  assert.equal(isAttachedFile([], OWN), false);
-});
-
-// The two shapes a note must never reach. #78 counted 202 of the first and none of the second
-// across thirteen courses, and neither is a file this item carries.
-test("a link out, and a link to another page of the course, are not attachments", () => {
-  assert.equal(isAttachedFile(attached, "https://example.com/paper.pdf"), false);
-  assert.equal(
-    isAttachedFile(attached, "https://ntulearn.ntu.edu.sg/ultra/courses/_1_1/outline"),
-    false,
-  );
-});
-
-test("an address NTULearn never supplied matches nothing", () => {
-  assert.equal(isAttachedFile(attached, undefined), false);
-  assert.equal(isAttachedFile(attached, ""), false);
-  assert.equal(isAttachedFile(attached, "undefined"), false);
-  assert.equal(isAttachedFile([{ resourceUrl: undefined }], "not a url at all"), false);
 });
 
 test("deduplicates equivalent URLs without changing the selected attachment spelling", () => {

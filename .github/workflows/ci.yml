@@ -4,8 +4,6 @@ on:
   pull_request:
   push:
     branches: [main]
-  # GitHub disables a schedule after 60 days without repository activity, and emails the Owner
-  # when it does.
   schedule:
     - cron: '17 4 * * 1'
 
@@ -17,8 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # Actions are pinned to a commit, not a tag, so a moved tag cannot change what runs here.
-      # Dependabot is what moves these pins forward (.github/dependabot.yml).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -29,39 +25,38 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: scripts/check-secrets.sh "$BASE..$HEAD"
 
-      - name: Capability contracts shared with agents
-        run: node src/cli.mjs check contracts
+      - name: Check protected template and offline contracts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -o pipefail
+          git --no-replace-objects show "$BASE:bin/check-template" |
+            python3 -IB - --base "$BASE" --head "$HEAD"
+          node src/cli.mjs check contracts
 
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      # Nothing here drives a browser, and the download is the slowest thing in the run.
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: package.json
           cache: npm
 
-      # No install script is needed to lint, format-check or test, and not running them keeps a
-      # dependency's postinstall out of CI.
       - run: npm ci --ignore-scripts
 
       - run: npm run check -- --evidence .scratch/check-evidence-ci
 
-      - name: Verify supported CLI journeys
+      - name: Replay offline journeys and subsystem controls
         run: |
-          for feature in cli local library session copy watchdog; do
-            node .agents/skills/verify/scripts/drive.mjs "$feature"
-          done
-
-      - name: Check additive publication model and native witnesses
-        run: |
+          bin/ntulearn-agent drive
           node .agents/skills/additive-publication/scripts/setup.mjs
-          node .agents/skills/additive-publication/scripts/check.mjs --self-test
+          bin/ntulearn-agent formal
 
       - name: Show failed verification evidence
         if: failure()

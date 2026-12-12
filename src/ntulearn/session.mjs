@@ -7,11 +7,7 @@ import { signInStalled } from "./sign-in.mjs";
 
 const XSRF_HEADER = "x-blackboard-xsrf";
 const SIGN_IN_AGAIN = "Run: npm run login";
-// Blackboard's own session cookie does not survive a browser exit — only the load balancer's does —
-// so every run arrives logged out and is signed back in by the identity provider on the way to the
-// first page. That round trip is seconds on a healthy connection rather than milliseconds, and the
-// budget for it is asymmetric: waiting too long costs a slow run, and giving up too early costs a
-// session that was never expired being blamed for it, and a person running `login` to no effect.
+// Even a usable saved profile can need a full identity-provider round trip.
 const SIGN_IN_REDIRECT_TIMEOUT_MS = 60_000;
 const TOKEN_TIMEOUT_MS = 10_000;
 const TOKEN_POLL_MS = 250;
@@ -100,7 +96,7 @@ function validateProfilePath(profilePath) {
   }
 }
 
-// The token is never served to us; it rides on the requests the page makes once it has one.
+// The page sends the token on its own requests.
 function captureXsrfToken(page) {
   let token = "";
   page.on("request", (request) => {

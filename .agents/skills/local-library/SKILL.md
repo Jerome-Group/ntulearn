@@ -1,10 +1,23 @@
 ---
 name: local-library
-description: Verify the offline library search and refusal boundary on isolated course files.
+description: Check bounded search, HTML reading, queue order and recovery from invalid input.
 ---
 
-# Local library
+# Offline library
 
-The [library journey](../verify/features/offline-library.md) drives the ordinary CLI with one document. Matching, empty, and missing-configuration requests must take the observed chart edges. An unmatched-result mutation must fail the native CLI witness. The bounded proof covers the selected CLI cases. The existing driver separately checks omissions, safe HTML, and filesystem preservation.
+Run `bin/ntulearn-agent formal offline-library` from the checkout root.
+[Source bindings](source.sha256) · [Required controls](controls.json)
 
-Run `node .agents/skills/verify/scripts/flow-proof.mjs offline-library` and `shasum -a 256 -c .agents/skills/local-library/source.sha256` from the checkout. Use isolated temporary storage. Review observed traces against the source when updating the bound inputs.
+Install Google Chrome. [The suite](../verify/scripts/flow-proof.mjs) compares
+`searchMaterials` with non-overlapping matches across two pages, seven strings
+per page, four queries and three course selections. Caps of two passages per
+page and three overall force omissions. `accept-unmatched-page` must break
+the CLI search witness.
+
+Compare [scan outcomes](library.mmd) with actual exits, including recovery
+after an oversized file. Check [reader transitions](reader.mmd) against the
+export in a fresh offline browser. Two pages exercise filter retention, query
+recovery, queue order, swaps and reload. These cases cover neither arbitrary
+Unicode nor every browser or queue size.
+
+Sync commit `60e296be9cf3901e0438ae844a2a8809745f491b`.

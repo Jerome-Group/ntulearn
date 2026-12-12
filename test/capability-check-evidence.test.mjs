@@ -28,7 +28,6 @@ async function fixture(t) {
 }
 function mockTimeouts(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  // Publish the timer mocks to named ESM imports in the subject.
   syncBuiltinESMExports();
   t.after(() => {
     t.mock.timers.reset();

@@ -34,8 +34,6 @@ test("the resource itself is not a sign-in", () => {
   assert.equal(isSignInUrl("not a url at all"), false);
 });
 
-// The hostname decides, so neither a provider's name appearing elsewhere in the address nor a
-// lookalike host reads as the provider itself.
 test("only the host counts", () => {
   assert.equal(isIdentityProviderUrl("https://evil.example/login.microsoftonline.com"), false);
   assert.equal(isIdentityProviderUrl("https://login.microsoftonline.com.evil.example/x"), false);

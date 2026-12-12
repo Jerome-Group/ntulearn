@@ -8,11 +8,13 @@ import { runWatchdog, runWatchdogLocked } from "../../../../src/watchdog/run.mjs
 import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { localHealth } from "../../../../src/capabilities/health.mjs";
 import { localStatus } from "../../../../src/capabilities/status.mjs";
 import { openSignedInContext } from "../../../../src/ntulearn/session.mjs";
-import { NtulearnReader } from "../../../../src/ntulearn/reader.mjs";
+import { readCollection } from "../../../../src/ntulearn/collections.mjs";
+import { searchMaterials } from "../../../../src/library/search.mjs";
 import { writeWithoutReplacing } from "../../../../src/sync/files.mjs";
 import { renumberFile, renumberRecoveries } from "../../../../src/sync/renumber-files.mjs";
 
@@ -27,6 +29,7 @@ function command(args, cwd = root, env = process.env) {
     cwd,
     env,
     encoding: "utf8",
+    input: "\n",
     timeout: 60_000,
     maxBuffer: 2 * 1024 * 1024,
   });
@@ -38,7 +41,7 @@ function command(args, cwd = root, env = process.env) {
 function observe(flow, actual, expected) {
   assert.deepEqual(actual, expected, flow);
   const paths = traces.get(flow) ?? [];
-  paths.push(actual);
+  if (!paths.some((p) => p.join() === actual.join())) paths.push(actual);
   traces.set(flow, paths);
 }
 
@@ -83,37 +86,129 @@ async function chart(flow, paths) {
 }
 
 async function proveStatus() {
-  const config = { statePath: join(fixture, "state.json"), courses: [] };
+  for (let mode = 0; mode <= 0o777; mode++) {
+    const result = await localHealth({
+      nodeVersion: process.versions.node,
+      load: async () => ({ profilePath: "profile", courses: [] }),
+      inspect: async (path) => {
+        assert.equal(path, "profile");
+        return { isDirectory: () => true, isSymbolicLink: () => false, mode };
+      },
+    });
+    const check = (id) => result.checks.find((item) => item.id === id).status;
+    assert.equal(check("session-metadata"), mode === 0o700 ? "passed" : "failed");
+    assert.equal(check("session-validity"), "unrun");
+  }
+  console.log(
+    JSON.stringify({ owner, cases: 512, rule: "Only 0700 passes the directory permission check" }),
+  );
+  const config = { statePath: join(fixture, "state.json"), courses: [{ destination: fixture }] };
   const instant = Date.parse("2026-10-02T00:00:00.000Z");
+  const at = (hours) => new Date(instant + hours * 3_600_000).toISOString();
+  const severity = ["passed", "blocked", "failed"];
+  const outcomes = { complete: 0, running: 1, missing: 1, partial: 2, failed: 2 };
   let cases = 0;
-  for (const verdict of ["green", "yellow", "red", "invalid"]) {
-    for (const offset of [-72, -48, -1, 1]) {
-      const value = { verdict, timestamp: new Date(instant + offset * 3_600_000).toISOString() };
-      const result = await localStatus({
-        root,
-        load: async () => config,
-        now: () => new Date(instant),
-        read: async () => ({ status: "passed", value }),
-      });
-      const expected =
-        offset > 0 || verdict === "invalid" || verdict === "red"
-          ? "failed"
-          : offset < -48 || verdict === "yellow"
-            ? "blocked"
-            : "passed";
-      assert.equal(
-        result.checks.find(({ id }) => id === "watchdog-digest").status,
-        expected,
-        "Digest admission requires a valid fresh green verdict",
-      );
-      assert.equal(result.evidence.upstreamCompleteness, "unrun");
-      cases++;
+  for (const status of Object.keys(outcomes)) {
+    for (const age of [-72, -48, -1, 1]) {
+      const receipt = {
+        schemaVersion: 1,
+        producer: "ntulearn",
+        status,
+        startedAt: at(age),
+        finishedAt: status === "running" ? null : at(age),
+        lastSuccessfulAt: status === "complete" ? at(age) : null,
+        counts: { downloaded: 0, skipped: 0, markdown: 0, uncopied: 0, failures: 0 },
+        unread: status === "partial" ? ["announcements"] : [],
+      };
+      const receiptRank =
+        status === "missing" ? 1 : Math.max(outcomes[status], age > 0 ? 2 : age < -48 ? 1 : 0);
+      for (const verdict of ["green", "yellow", "red", "invalid"]) {
+        for (const offset of [-72, -48, -1, 1]) {
+          const digest = { verdict, timestamp: at(offset) };
+          const digestRank =
+            offset > 0 || verdict === "invalid" || verdict === "red"
+              ? 2
+              : offset < -48 || verdict === "yellow"
+                ? 1
+                : 0;
+          const result = await localStatus({
+            root,
+            load: async () => config,
+            now: () => new Date(instant),
+            read: async (path) =>
+              path.endsWith("latest.json")
+                ? { status: "passed", value: digest }
+                : status === "missing"
+                  ? { status: "blocked" }
+                  : { status: "passed", value: receipt },
+          });
+          assert.deepEqual(
+            result.checks.map((c) => c.status),
+            [severity[receiptRank], severity[digestRank]],
+          );
+          assert.equal(result.status, severity[Math.max(receiptRank, digestRank)]);
+          assert.equal(
+            result.checks[0].evidence[age > 0 && status !== "missing" ? "invalid" : status],
+            1,
+          );
+          assert.equal(result.evidence.upstreamCompleteness, "unrun");
+          cases++;
+        }
+      }
     }
   }
-  console.log(JSON.stringify({ owner, cases, rule: "Valid fresh green digest alone passes" }));
+  console.log(
+    JSON.stringify({ owner, cases, rule: "Failure dominates blocked and passed evidence" }),
+  );
+}
+
+function proveSearch() {
+  const limits = {
+    passagesPerDocument: 2,
+    passagesPerSearch: 3,
+    contextCodePoints: 1,
+    previewCodePoints: 2,
+  };
+  const words = ["", "a", "Aa", "baA", "aaa", "aAaA", "bb"];
+  let cases = 0;
+  for (const left of words)
+    for (const right of words) {
+      const pages = [left, right].map((value, i) => ({
+        course: String(i),
+        path: "notes.md",
+        text: { state: "read", value },
+      }));
+      for (const query of ["a", "aa", "b", "z"])
+        for (const course of ["", "0", "1"]) {
+          let remaining = 3;
+          const expected = [];
+          for (const page of pages) {
+            if (course && course !== page.course) continue;
+            const matches = [...page.text.value.matchAll(new RegExp(query, "gi"))];
+            if (!matches.length) continue;
+            const starts = matches.slice(0, Math.min(2, remaining)).map((m) => m.index);
+            remaining -= starts.length;
+            expected.push([page.course, matches.length, starts]);
+          }
+          const actual = searchMaterials(pages, { query, course, limits });
+          assert.deepEqual(
+            actual.map((p) => [p.course, p.occurrences.total, p.passages.map((hit) => hit.start)]),
+            expected,
+          );
+          cases++;
+        }
+    }
+  console.log(
+    JSON.stringify({
+      owner,
+      cases,
+      rule: "Non-overlapping passages respect course and both result limits",
+    }),
+  );
 }
 
 async function proveLibrary() {
+  proveSearch();
   const destination = join(fixture, "library");
   const config = join(fixture, "library.json");
   await cp(join(root, "src"), join(fixture, "src"), { recursive: true });
@@ -146,8 +241,113 @@ async function proveLibrary() {
     );
     assert(!observed.stdout.includes("_fixture_1"));
   }
+  const recovery = ["Request"];
+  for (const body of ["x".repeat(256 * 1024 + 1), content]) {
+    await writeFile(join(destination, "Page.md"), body);
+    const scan = command(["src/cli.mjs", "library", "--query", "Needle"], fixture, {
+      ...process.env,
+      NTULEARN_CONFIG_PATH: config,
+    });
+    const value = JSON.parse(scan.stdout);
+    assert.equal(scan.status, body === content ? 0 : 1);
+    recovery.push(
+      value.status === "partial" ? "Partial" : value.matchCount === 1 ? "Results" : "Empty",
+    );
+  }
+  observe("library", recovery, ["Request", "Partial", "Results"]);
+  await proveReader(config);
   assert.equal(await readFile(join(destination, "Page.md"), "utf8"), content);
   await assert.rejects(stat(join(fixture, "runtime", "absent-profile")), { code: "ENOENT" });
+}
+
+async function proveReader(config) {
+  const second = join(fixture, "second");
+  await mkdir(second);
+  await writeFile(join(second, "Notes.md"), "Needle twice. Needle.");
+  const settings = JSON.parse(await readFile(config, "utf8"));
+  settings.courses.push({ key: "CD5678", courseId: "_two_1", destination: second });
+  await writeFile(config, JSON.stringify(settings));
+  const html = command(["src/cli.mjs", "library", "--html", "--query", "Needle"], fixture, {
+    ...process.env,
+    NTULEARN_CONFIG_PATH: config,
+  });
+  assert.equal(html.status, 0, html.stderr);
+  const file = join(fixture, "desk.html");
+  await writeFile(file, html.stdout);
+  const url = pathToFileURL(file).href;
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--disable-background-networking"],
+  });
+  try {
+    const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
+    const errors = [];
+    await context.route("**/*", (route) => {
+      if (route.request().url() === url) return route.continue();
+      errors.push(route.request().url());
+      return route.abort();
+    });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    const click = (name) => page.getByRole("button", { name, exact: true }).click();
+    const query = page.getByRole("searchbox");
+    const trace = [];
+    async function record() {
+      const ids = await page
+        .locator("#readers article")
+        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+      if (await page.locator("#query-error").isVisible()) trace.push("Paused");
+      else if (!ids[0]) trace.push("Browse");
+      else if (ids.length === 1) trace.push("Read");
+      else trace.push(ids[0].includes("CD5678") ? "Compare" : "Swapped");
+      return ids;
+    }
+    await page.goto(url);
+    await record();
+    const a = "CD5678 / Notes.md",
+      b = "AB1234 / Page.md";
+    await click("Read " + a);
+    assert.deepEqual(await record(), ["Primary source " + a]);
+    await click("Compare " + b);
+    await click("Add " + a + " to queue");
+    await click("Add " + b + " to queue");
+    await click("Next occurrence in Notes.md");
+    await page.getByRole("combobox", { name: "Course" }).selectOption("AB1234");
+    assert.match(await page.locator("#readers").innerText(), /Occurrence 2 of 2/);
+    assert.deepEqual(await record(), ["Primary source " + a, "Comparison source " + b]);
+    await query.fill("x".repeat(257));
+    await record();
+    await query.fill("need");
+    assert.match(await page.locator("#readers").innerText(), /Occurrence 1 of 2/);
+    await record();
+    await click("Move up Page.md");
+    assert.equal(
+      await page.locator("#queue-read-0").getAttribute("aria-label"),
+      "Read queued " + b,
+    );
+    await click("Move down Page.md");
+    await click("Open next queued page");
+    assert.deepEqual(await record(), ["Primary source " + b, "Comparison source " + a]);
+    await click("Remove comparison");
+    assert.deepEqual(await record(), ["Primary source " + b]);
+    await page.reload();
+    await record();
+    assert.equal(await page.locator("#queue li").count(), 0);
+    assert.deepEqual(errors, []);
+    observe("reader", trace, [
+      "Browse",
+      "Read",
+      "Compare",
+      "Paused",
+      "Compare",
+      "Swapped",
+      "Read",
+      "Browse",
+    ]);
+  } finally {
+    await browser.close();
+  }
 }
 
 async function proveSession() {
@@ -217,46 +417,149 @@ async function proveSession() {
   }
 }
 
-async function proveMemberships() {
-  for (const repeated of [false, true]) {
-    const seen = [];
-    const first = [{ course: { id: "_first_1", effectiveAvailability: { available: "Yes" } } }, {}];
-    const reader = new NtulearnReader(async (path) => {
-      seen.push(path);
-      if (path.endsWith("/users/me")) return { id: "synthetic-student" };
-      if (path.includes("/memberships?"))
-        return { results: first, paging: { nextPage: "/next-memberships" } };
-      assert.equal(path, "/next-memberships");
-      return {
-        results: [{ course: { id: "_second_1" } }],
-        paging: repeated ? { nextPage: path } : {},
-      };
+async function campus() {
+  const dir = join(fixture, "campus");
+  const destination = join(dir, "Drive", "Course");
+  const state = join(dir, "state");
+  const config = join(dir, "config.json");
+  await mkdir(join(dir, "Drive"), { recursive: true });
+  await cp(join(root, "src"), join(dir, "src"), { recursive: true });
+  await symlink(join(root, "node_modules"), join(dir, "node_modules"), "dir");
+  await writeFile(
+    config,
+    JSON.stringify({
+      profilePath: join(dir, "profile"),
+      statePath: join(state, "state.json"),
+      driveMountPath: dir,
+      courses: [{ key: "AB1234", courseId: "_one_1", destination }],
+    }),
+  );
+  const run = async (name, scenario = "normal", code = 0) => {
+    const log = join(dir, "sessions");
+    await writeFile(log, "");
+    const result = command(["src/cli.mjs", name], dir, {
+      ...process.env,
+      NTULEARN_CONFIG_PATH: config,
+      NTULEARN_SCENARIO: scenario,
+      NODE_OPTIONS: "--import=" + new URL("./campus.mjs", import.meta.url).href,
     });
-    const trace = ["Ready", "ReadingMemberships"];
-    if (repeated) {
-      await assert.rejects(reader.listCourses(), /pagination is invalid/);
-      trace.push("PaginationRefused");
-    } else {
-      const courses = await reader.listCourses();
+    assert.equal(result.status, code, result.stdout + result.stderr);
+    const sessions = (await readFile(log, "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.equal(sessions.length, name === "watchdog" ? 2 : 1);
+    for (const events of sessions)
+      assert.equal(events.at(-1), "Closed", "Every browser must settle");
+    return {
+      sessions,
+      stderr: result.stderr,
+      data: name === "login" ? result.stdout : result.stdout && JSON.parse(result.stdout),
+    };
+  };
+  return { run, destination, state };
+}
+
+async function proveMemberships() {
+  const { run } = await campus();
+  const login = await run("login");
+  assert.match(login.data, /Press Enter.*Session page:/s);
+  observe("session", ["Login", ...login.sessions[0]], ["Login", "Opening", "Closed"]);
+  for (const cycle of [false, true]) {
+    const {
+      sessions: [events],
+      data,
+      stderr,
+    } = await run("discover", cycle ? "cycle" : "normal", cycle ? 1 : 0);
+    assert.deepEqual(events.slice(2, -1), [
+      "/learn/api/v1/users/me",
+      "/learn/api/v1/users/student/memberships",
+      "/next",
+    ]);
+    const trace = ["Request", ...events.slice(0, 2), "ReadingMemberships"];
+    if (cycle) assert.match(stderr, /pagination is invalid/);
+    else
       assert.deepEqual(
-        courses.map(({ id, available }) => [id, available]),
+        data.map((c) => [c.id, c.available]),
         [
-          ["_first_1", "Yes"],
-          ["_second_1", null],
+          ["_one_1", "Yes"],
+          ["_two_1", null],
         ],
       );
-      trace.push("Courses");
-    }
-    assert.equal(seen.length, 3);
+    trace.push(data ? "Courses" : "PaginationRefused", events.at(-1));
     observe("session", trace, [
+      "Request",
+      "Opening",
       "Ready",
       "ReadingMemberships",
-      repeated ? "PaginationRefused" : "Courses",
+      cycle ? "PaginationRefused" : "Courses",
+      "Closed",
     ]);
   }
+  const choices = ["", "/a", "/b", "https://outside.invalid/"];
+  for (const a of choices)
+    for (const b of choices) {
+      const next = { "/a": a, "/b": b };
+      const seen = [];
+      const read = readCollection(async (path) => {
+        seen.push(path);
+        return { results: [path], paging: { nextPage: next[path] } };
+      }, "/a");
+      if (a === "" || (a === "/b" && b === ""))
+        assert.deepEqual((await read).results, a ? ["/a", "/b"] : ["/a"]);
+      else await assert.rejects(read, /pagination is invalid/);
+      assert.deepEqual(seen, a === "/b" ? ["/a", "/b"] : ["/a"]);
+    }
+}
+
+async function proveImport() {
+  const { run, destination } = await campus();
+  const receipt = async () =>
+    JSON.parse(await readFile(join(destination, "Sync status.json"), "utf8"));
+  const trace = ["Configured"];
+  const missing = await run("verify", "normal", 1);
+  assert.match(missing.stderr, /npm run sync/);
+  assert.equal(missing.data.present, 0);
+  trace.push(missing.data.complete ? "Verified" : "Missing");
+  const partial = await run("sync", "unread");
+  assert.deepEqual(partial.data.courses[0].unread, ["announcements"]);
+  assert.equal(partial.data.courses[0].markdownWritten, 2);
+  trace.push((await receipt()).status);
+  const first = join(destination, "01 Reading.md");
+  const contents = await readFile(first, "utf8");
+  assert.match(contents, /Original notes/);
+  const repeat = await run("sync");
+  assert.equal(repeat.data.courses[0].reusedFiles, 2);
+  assert.equal(repeat.data.courses[0].markdownWritten, 0);
+  trace.push((await receipt()).status);
+  const moved = await run("renumber", "moved");
+  const second = join(destination, "02 Reading.md");
+  await assert.rejects(stat(first), { code: "ENOENT" });
+  assert.equal(await readFile(second, "utf8"), contents);
+  trace.push(moved.data.renamed === 1 ? "Renumbered" : "Kept");
+  await writeFile(second, "Personal annotation");
+  const conflict = await run("sync", "moved", 1);
+  assert.equal(conflict.data.courses[0].failures[0].code, "SOURCE_PUBLICATION_CONFLICT");
+  assert.equal((await receipt()).status, "partial");
+  trace.push(
+    (await readFile(second, "utf8")) === "Personal annotation" ? "EditRetained" : "Overwritten",
+  );
+  const audit = await run("verify", "moved");
+  assert.equal(audit.data.present, 2);
+  trace.push(audit.data.complete ? "Present" : "Missing");
+  observe("import", trace, [
+    "Configured",
+    "Missing",
+    "partial",
+    "complete",
+    "Renumbered",
+    "EditRetained",
+    "Present",
+  ]);
 }
 
 async function proveCustody() {
+  await proveImport();
   for (const occupied of [null, "accepted", "different"]) {
     const path = join(fixture, `publish-${occupied}`);
     if (occupied) await writeFile(path, occupied);
@@ -389,94 +692,266 @@ async function proveMutation(control = mutations[owner]) {
   );
 }
 
-async function proveWatchdog() {
-  const driveMountPath = join(fixture, "drive");
-  const config = {
-    driveMountPath,
-    statePath: join(fixture, "watchdog", "state.json"),
-    watchdogTimeoutMs: 10,
+const signInStall =
+  "NTULearn sign-in is still at the identity provider after 60s: https://sso.example.edu/adfs/ls/. Run: npm run login";
+const watchdogReport = { courses: [], complete: true };
+const watchdogReplies = {
+  ok: { exitCode: 0, signal: null, timedOut: false, report: watchdogReport, stderr: "" },
+  stall: { exitCode: 1, signal: null, timedOut: false, report: null, stderr: signInStall },
+  crash: {
+    exitCode: 1,
+    signal: null,
+    timedOut: false,
+    report: null,
+    stderr: "child failed\nafter error\n",
+  },
+  timeout: { exitCode: 1, signal: "SIGKILL", timedOut: true, report: null, stderr: "after kill\n" },
+};
+
+function modelWatchdog(input) {
+  const trace = ["Scheduled"];
+  const attempts = [];
+  const waits = [];
+  let terminal = "PublishedExhausted";
+  function settle(step, outcome) {
+    trace.push(step);
+    if (outcome === "timeout") trace.push("Terminating");
+    if (outcome === "crash") trace.push("ChildError");
+    trace.push("Settled");
+    return watchdogReplies[outcome];
+  }
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const sync = input.sync(attempt);
+    const verify = sync === "ok" ? input.verify : null;
+    attempts.push({
+      attempt,
+      sync: settle("Running", sync),
+      verify: verify && settle("Verifying", verify),
+    });
+    const outcome = verify ?? sync;
+    if (outcome === "ok") terminal = "PublishedGreen";
+    if (outcome === "stall") terminal = "PublishedSignInRequired";
+    if (outcome === "ok" || outcome === "stall" || attempt === 3) break;
+    trace.push("Retry");
+    waits.push(15 * 60 * 1000);
+  }
+  return { trace: [...trace, terminal], attempts, waits };
+}
+
+function watchdogChild() {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  return child;
+}
+
+async function readWatchdogRun(state, digest) {
+  assert.deepEqual(JSON.parse(await readFile(join(state, "latest.json"), "utf8")), digest);
+  assert.match(digest.runLog, /^logs\/[^/]+\.json$/);
+  const run = JSON.parse(await readFile(join(state, digest.runLog), "utf8"));
+  assert.equal(run.finishedAt, digest.timestamp);
+  assert.deepEqual(run.verdict, { verdict: digest.verdict, message: digest.message });
+  return run;
+}
+
+async function proveLockedWatchdog(config, input) {
+  const trace = ["Scheduled"];
+  const waits = [];
+  let attempts = 0;
+  let active;
+  function close(child, code, signal = null) {
+    child.stdout.end();
+    child.stderr.end();
+    child.emit("close", code, signal);
+  }
+  const runner = {
+    node: process.execPath,
+    argumentsFor: (name) => [name],
+    spawn(_program, [action], { detached }) {
+      assert.equal(active, undefined, "Previous command must close before the next command");
+      assert.equal(detached, true, "Watchdog commands need their own process group");
+      assert(["sync", "verify"].includes(action));
+      const outcome = action === "sync" ? input.sync(++attempts) : input.verify;
+      trace.push(action === "sync" ? "Running" : "Verifying");
+      const child = watchdogChild();
+      child.pid = 10_000 + trace.length;
+      active = child;
+      child.once("close", () => {
+        active = undefined;
+        trace.push("Settled");
+      });
+      if (outcome === "crash") {
+        process.nextTick(() => {
+          trace.push("ChildError");
+          child.emit("error", new Error("child failed"));
+          setImmediate(() => {
+            child.stderr.write("after error\n");
+            close(child, 1);
+          });
+        });
+      } else if (outcome !== "timeout") {
+        process.nextTick(() => {
+          if (outcome === "ok") child.stdout.write(JSON.stringify(watchdogReport));
+          else child.stderr.write(signInStall);
+          close(child, outcome === "ok" ? 0 : 1);
+        });
+      }
+      return child;
+    },
+    killProcessGroup(pid) {
+      const child = active;
+      assert.equal(pid, child.pid);
+      trace.push("Terminating");
+      setImmediate(() => {
+        child.stderr.write("after kill\n");
+        close(child, null, "SIGKILL");
+      });
+    },
   };
-  const refused = await runWatchdog({
-    config,
+  const digest = await runWatchdogLocked({
+    config: { ...config, statePath: join(input.state, "state.json") },
     root,
-    runner: { spawn: () => assert.fail("Absent mount must refuse before launching a child") },
+    runner,
+    wait: async (delay) => {
+      assert.equal(active, undefined, "Retries require child settlement");
+      trace.push("Retry");
+      waits.push(delay);
+    },
   });
+  assert.equal(active, undefined, "Publication requires child settlement");
+  const run = await readWatchdogRun(input.state, digest);
+  if (digest.verdict === "green") trace.push("PublishedGreen");
+  else if (digest.verdict === "red") {
+    if (/sign-in stalled at the identity provider.*npm run login/.test(digest.message)) {
+      trace.push("PublishedSignInRequired");
+    } else if (/^crash\/timeout after 3 attempts/.test(digest.message)) {
+      trace.push("PublishedExhausted");
+    }
+  }
+  const expected = modelWatchdog(input);
+  const reply = (command) => {
+    if (command === null) return null;
+    const { exitCode, signal, timedOut, report, stderr } = command;
+    return { exitCode, signal, timedOut, report, stderr };
+  };
+  assert.deepEqual(waits, expected.waits);
+  assert.equal(run.attempts, expected.attempts.length);
+  assert.deepEqual(
+    run.attemptResults.map(({ attempt, sync, verify }) => ({
+      attempt,
+      sync: reply(sync),
+      verify: reply(verify),
+    })),
+    expected.attempts,
+  );
+  observe("watchdog", trace, expected.trace);
+  return digest;
+}
+
+async function proveWatchdog() {
+  const site = await campus();
+  const { data: current } = await site.run("watchdog");
+  const currentRun = await readWatchdogRun(site.state, current);
+  assert.equal(currentRun.timeoutMs, 1_200_000, "default attempt budget in the locked run");
+  assert.equal(currentRun.attempts, 1);
+  assert.equal(currentRun.verify.report.complete, true);
+  observe(
+    "watchdog",
+    ["Scheduled", current.verdict === "green" ? "CopyVerified" : "Failed"],
+    ["Scheduled", "CopyVerified"],
+  );
+  const driveMountPath = join(fixture, "drive");
+  const config = { driveMountPath, watchdogTimeoutMs: 10 };
+  const refusedTrace = ["Scheduled"];
+  const refusedState = join(fixture, "watchdog-refused");
+  const refused = await runWatchdog({
+    config: { ...config, statePath: join(refusedState, "state.json") },
+    root,
+    runner: { lock: () => assert.fail("An absent mount must refuse before taking the lock") },
+  });
+  const refusedRun = await readWatchdogRun(refusedState, refused.digest);
   assert.equal(refused.exitCode, 1);
   assert.equal(refused.digest.verdict, "red");
-  observe("watchdog", ["Scheduled", "Refused"], ["Scheduled", "Refused"]);
+  assert.equal(refusedRun.preChecks.driveMount.present, false);
+  assert.equal(refusedRun.attempts, 0);
+  refusedTrace.push("Refused");
+  observe("watchdog", refusedTrace, ["Scheduled", "Refused"]);
   await mkdir(driveMountPath);
 
-  for (const scenario of ["ready", "stall", "timeout", "recovery"]) {
-    const trace = ["Scheduled"];
-    let child;
-    let pid = 10_000;
-    let open = false;
-    let attempts = 0;
-    function close(code, signal) {
-      trace.push("Settled");
-      open = false;
-      child.stdout.end();
-      child.stderr.end();
-      child.emit("close", code, signal);
-    }
-    const runner = {
-      node: process.execPath,
-      argumentsFor: (name) => [name],
-      spawn(_program, [action]) {
-        assert.equal(open, false);
-        assert(["sync", "verify"].includes(action));
-        open = true;
-        if (action === "sync") attempts++;
-        trace.push(action === "sync" ? "Running" : "Verifying");
-        child = new EventEmitter();
-        child.pid = ++pid;
-        child.stdout = new PassThrough();
-        child.stderr = new PassThrough();
-        if (scenario === "stall") {
-          process.nextTick(() => {
-            child.stderr.write(
-              "NTULearn sign-in is still at the identity provider after 60s: https://sso.example.edu/adfs/ls/. Run: npm run login",
-            );
-            close(1, null);
-          });
-        } else if (scenario === "ready" || (scenario === "recovery" && attempts > 1)) {
-          process.nextTick(() => {
-            child.stdout.write(JSON.stringify({ courses: [], complete: true }));
-            close(0, null);
-          });
-        }
-        return child;
-      },
-      killProcessGroup(id) {
-        assert.equal(id, child.pid);
-        setImmediate(() => close(null, "SIGKILL"));
-      },
-    };
-    const digest = await runWatchdogLocked({
-      config,
+  const priorState = join(fixture, "watchdog-ready");
+  const prior = await proveLockedWatchdog(config, {
+    state: priorState,
+    sync: () => "ok",
+    verify: "ok",
+  });
+  for (const failures of [1, 2, 3]) {
+    await proveLockedWatchdog(config, {
+      state: join(fixture, `watchdog-timeout-${failures}`),
+      sync: (attempt) => (attempt <= failures ? "timeout" : "ok"),
+      verify: "ok",
+    });
+  }
+  await proveLockedWatchdog(config, {
+    state: join(fixture, "watchdog-crash"),
+    sync: (attempt) => (attempt === 1 ? "crash" : "ok"),
+    verify: "ok",
+  });
+  for (const stage of ["sync", "verify"]) {
+    await proveLockedWatchdog(config, {
+      state: join(fixture, `watchdog-stall-${stage}`),
+      sync: () => (stage === "sync" ? "stall" : "ok"),
+      verify: stage === "verify" ? "stall" : "ok",
+    });
+  }
+
+  function runWithLockReply(state, exitCode, trace) {
+    return runWatchdog({
+      config: { ...config, statePath: join(state, "state.json") },
       root,
-      runner,
-      wait: async () => {
-        assert.equal(open, false, "Retries require child settlement");
-        trace.push("Retry");
+      runner: {
+        lock(path) {
+          assert.equal(path, join(state, "watchdog.lock"));
+          return { command: "synthetic-lock", argumentsFor: [] };
+        },
+        spawn(command) {
+          assert.equal(command, "synthetic-lock");
+          trace.push("CheckingLock");
+          const child = watchdogChild();
+          child.once("close", () => trace.push("LockSettled"));
+          process.nextTick(() => {
+            child.stdout.end();
+            child.emit("close", exitCode, null);
+          });
+          return child;
+        },
       },
     });
-    assert.equal(open, false);
-    const successful = scenario === "ready" || scenario === "recovery";
-    assert.equal(digest.verdict, successful ? "green" : "red");
-    const observedRun = JSON.parse(
-      await readFile(join(fixture, "watchdog", digest.runLog), "utf8"),
-    );
-    const expectedAttempts = { ready: 1, stall: 1, timeout: 3, recovery: 2 };
-    assert.equal(observedRun.attempts, expectedAttempts[scenario]);
-    trace.push("Published");
-    const expected = ["Scheduled", "Running", "Settled"];
-    for (let retry = 1; retry < expectedAttempts[scenario]; retry++) {
-      expected.push("Retry", "Running", "Settled");
-    }
-    if (successful) expected.push("Verifying", "Settled");
-    observe("watchdog", trace, [...expected, "Published"]);
   }
+  const busyTrace = ["Scheduled"];
+  const busyState = join(fixture, "watchdog-busy");
+  const skipped = await runWithLockReply(busyState, 75, busyTrace);
+  assert.equal(skipped.exitCode, 0);
+  assert.equal(skipped.digest.verdict, "yellow");
+  const skippedRun = await readWatchdogRun(busyState, skipped.digest);
+  assert.equal(skippedRun.preChecks.lockHeld, true);
+  assert.equal(skippedRun.attempts, 0);
+  busyTrace.push("Skipped");
+  observe("watchdog", busyTrace, ["Scheduled", "CheckingLock", "LockSettled", "Skipped"]);
+
+  const failedTrace = ["Scheduled"];
+  const latestPath = join(priorState, "latest.json");
+  const priorLogPath = join(priorState, prior.runLog);
+  const priorLatest = await readFile(latestPath, "utf8");
+  const priorLog = await readFile(priorLogPath, "utf8");
+  assert.equal(prior.verdict, "green");
+  await assert.rejects(
+    runWithLockReply(priorState, 1, failedTrace),
+    /locked process exited 1 without a valid digest.*Inspect this run's stderr/,
+  );
+  assert.equal(await readFile(latestPath, "utf8"), priorLatest);
+  assert.equal(await readFile(priorLogPath, "utf8"), priorLog);
+  failedTrace.push("ReplyRefused");
+  observe("watchdog", failedTrace, ["Scheduled", "CheckingLock", "LockSettled", "ReplyRefused"]);
 }
 
 const proofs = {
@@ -492,6 +967,11 @@ const proofs = {
 try {
   assert(proofs[owner], "Supply a formal subsystem from the verification profile");
   await proofs[owner]();
+  assert.deepEqual(
+    [...traces.keys()].sort(),
+    Object.keys(profile.subsystems[owner].formal.charts ?? {}).sort(),
+    "Replay every registered flow",
+  );
   for (const [flow, paths] of traces) await chart(flow, paths);
   await proveMutation();
   if (owner === "session-discovery") {

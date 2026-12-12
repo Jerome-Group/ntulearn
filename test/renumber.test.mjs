@@ -22,8 +22,6 @@ import { renumberCourse, renumberReport } from "../src/sync/renumber.mjs";
 import { fileDigest } from "../src/sync/files.mjs";
 import { verifyCourse } from "../src/sync/verify.mjs";
 
-// MH2500's shape, trimmed: handouts at the root of the course, and one tutorial inserted above them
-// a week later that moved every one of their numbers by one (#74).
 const handout = (id, position, name, parentId = null) => ({
   id,
   parentId,
@@ -54,8 +52,6 @@ function client(items, download) {
 
 const course = (destination) => ({ key: "MH2500", courseId: "_9_1", destination });
 
-// Synced once as `HANDOUTS`, then read back as `REORDERED`: the state a destination is in when a
-// course gains an item at the top, which is what this command exists to answer.
 async function reordered(items = REORDERED) {
   const destination = await mkdtemp(join(tmpdir(), "ntulearn-renumber-"));
   const state = { version: 1, courses: {} };
@@ -89,10 +85,6 @@ test("puts a destination back into the order the course has today", async () => 
   assert.ok(!("kept" in result));
 });
 
-// A shift looks like it should need an order — each file appearing to want the name of the one
-// below it — and it does not. A name is a number *and* a title, so `02 Hand00.pdf` is not the name
-// `02 Hand01.pdf` holds, and every rename here is onto a name nothing was using. The bytes are
-// checked afterwards because the failure this would have is silent: the right names, wrong files.
 test("moves the bytes with the name, in whatever order the walk hands them over", async () => {
   const at = await reordered();
 
@@ -102,8 +94,6 @@ test("moves the bytes with the name, in whatever order the walk hands them over"
   assert.equal(await readFile(join(at.destination, "03 Hand01.pdf"), "utf8"), "pdf");
 });
 
-// The whole of what makes a rename safe here. A destination is somebody's own folder, and the file
-// they annotated is the one a rename would take out from under their notes (ADR-0003, ADR-0010).
 test("leaves a file the student has changed exactly where it is, and says so", async () => {
   const at = await reordered();
   await writeFile(join(at.destination, "01 Hand00.pdf"), "pdf, with my notes on it");
@@ -126,9 +116,6 @@ test("leaves a file the student has changed exactly where it is, and says so", a
   assert.equal(result.renamed.length, 1);
 });
 
-// `State` is a cache that costs nothing to delete (`CONTEXT.md`), and losing it costs a re-download
-// rather than a rename nobody can vouch for. Without a digest there is no evidence, and no evidence
-// means the file is not touched.
 test("renames nothing it has no recorded digest for", async () => {
   const at = await reordered();
 
@@ -149,8 +136,6 @@ test("renames nothing it has no recorded digest for", async () => {
   assert.ok((await readdir(at.destination)).includes("01 Hand00.pdf"));
 });
 
-// A document is a pure function of the snapshot, so the walk is holding what the sync would write
-// and the text on disk is evidence in its own right — no record needed, and no digest to lose.
 const QUIZ = {
   id: "_4_1",
   parentId: null,
@@ -166,7 +151,6 @@ test("holds a document against the text the walk produced rather than against a 
   await syncCourse({ client: client([QUIZ]), course: course(destination), state });
   await syncCourse({ client: client(moved), course: course(destination), state });
 
-  // No record was ever written for a document, so a digest could not have carried this one.
   const result = await renumberCourse({
     client: client(moved),
     course: course(destination),
@@ -184,9 +168,6 @@ test("holds a document against the text the walk produced rather than against a 
   assert.equal(result.renamed.length, 1);
 });
 
-// A folder's name carries its position too. It is placed rather than filed, so it has no `file` or
-// `path` of its own — reaching for one crashed the command mid-run against `MH2100`, after it had
-// renamed two files and before it reached the first folder (#74).
 const WEEK = (position, extra = []) => [
   { id: "_5_1", parentId: null, position, title: "Week 1", contentHandler: "resource/x-bb-folder" },
   handout("_6_1", 0, "Slides", "_5_1"),
@@ -223,10 +204,6 @@ test("folder refusal does not count an unchanged child as a blocked file move", 
   assert.ok(!("kept" in result));
 });
 
-// The limitation worth knowing rather than discovering. A destination synced before #70 has an
-// empty folder standing at the number the real one wants, and the lookup answers with that empty
-// folder because a directory *is* there — so the course stays in the folder it is in and this
-// command has nothing to say. It is untidy and it takes nothing away, which is ADR-0003's trade.
 test("leaves a course alone where an empty folder already holds the number it wants", async () => {
   const at = await withFolder(WEEK(1));
   await mkdir(join(at.destination, "02 Week 1"));
@@ -248,7 +225,6 @@ test("leaves a course alone where an empty folder already holds the number it wa
   assert.equal(renumberReport([result]).renamed, 0);
 });
 
-// A run over a destination the course has not moved under is a run with nothing to say.
 test("says nothing about a destination already in the course's order", async () => {
   const destination = await mkdtemp(join(tmpdir(), "ntulearn-renumber-"));
   const state = { version: 1, courses: {} };

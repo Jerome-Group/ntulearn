@@ -1,1 +1,7 @@
-["accept-unmatched-page", "omitted-chart-edge-library", "unsupported-chart-edge-library"]
+[
+  "accept-unmatched-page",
+  "omitted-chart-edge-library",
+  "unsupported-chart-edge-library",
+  "omitted-chart-edge-reader",
+  "unsupported-chart-edge-reader"
+]

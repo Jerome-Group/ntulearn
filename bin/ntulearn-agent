@@ -2,6 +2,7 @@
 """NTULearn's offline journeys, schema discovery, and exact-revision proof."""
 
 import argparse
+from fnmatch import fnmatchcase
 import hashlib
 import json
 from pathlib import Path
@@ -11,13 +12,23 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-RECIPE = "node", ".agents/skills/verify/scripts/drive.mjs"
-IMPORTANT_FLOWS = {
-    "library": "offline-library",
-    "session": "session-discovery",
-    "publication": "custody",
-    "renumber": "custody",
-    "watchdog": "watchdog",
+VERIFY = ".agents/skills/verify"
+RECIPE = "node", f"{VERIFY}/scripts/drive.mjs"
+JOURNEYS = {
+    "cli-and-checks": ("cli", "schema-admission", (), "capabilities check check:syntax check:contracts test lint format format:check"),
+    "local-health-status": ("local", "local-observations", (), "health status"),
+    "offline-library": ("library", "local-library", ("library", "reader"), "library"),
+    "session-discovery": ("session", "session-acquisition", ("session",), "login discover"),
+    "custody": ("copy", "additive-publication", ("publication", "renumber", "import"), "sync verify renumber"),
+    "watchdog": ("watchdog", "watchdog-ownership", ("watchdog",), "watchdog"),
+}
+SOURCE_GROUPS = {
+    "cli": ("capabilities/index", "capabilities/contracts", "capabilities/check*", "capabilities/result", "output"),
+    "local": ("capabilities/health", "capabilities/status", "capabilities/read", "capabilities/result", "sync/import-status"),
+    "library": ("library/*",),
+    "session": ("ntulearn/*", "courses"),
+    "copy": ("sync/*", "ntulearn/*", "atomic", "paths", "placement", "courses"),
+    "watchdog": ("watchdog/*", "atomic", "ntulearn/sign-in"),
 }
 
 
@@ -32,12 +43,6 @@ def owned_file(relative):
     if ".." in Path(relative).parts or not path.resolve().is_relative_to(ROOT) or path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing repository-owned file: {relative}")
     return path
-
-
-def argv(items):
-    if not isinstance(items, list) or not items or not all(isinstance(arg, str) and arg for arg in items):
-        raise ValueError("Expected a nonempty command argument list")
-    return items
 
 
 def expected_controls(formal):
@@ -62,42 +67,67 @@ def profile():
         raise ValueError("Expected repository schema and proof version 1")
     if schema["profile"] != "formal":
         raise ValueError("NTULearn uses the formal profile")
-    caps = schema["capabilities"]
-    for pointer in ("cli", "verify_skill", "feature_map"):
-        owned_file(caps[pointer])
-    feature_map = owned_file(caps["feature_map"])
-    indexed = set(re.findall(r"\]\(([a-z-]+\.md)\)", feature_map.read_text()))
-    journeys, skills = set(), set()
-    subsystems = schema["subsystems"]
-    for flow, owner in IMPORTANT_FLOWS.items():
-        area = subsystems.get(owner, {})
-        chart = area.get("formal", {}).get("charts", {}).get(flow)
-        if chart is None:
-            raise ValueError(f"Missing chart for important flow: {flow} ({owner})")
-        owned_file(chart)
-    for name, area in subsystems.items():
-        if not re.fullmatch("[a-z][a-z-]+", name):
-            raise ValueError(f"Invalid subsystem: {name}")
-        journey = owned_file(area["journey"])
-        if journey.parent != feature_map.parent or journey.name in journeys:
-            raise ValueError(f"Invalid or duplicate journey: {name}")
-        journeys.add(journey.name)
-        argv(area["behavior"])
+    pointers = {"cli": "bin/ntulearn-agent", "verify_skill": f"{VERIFY}/SKILL.md",
+                "feature_map": f"{VERIFY}/features/README.md"}
+    if schema["capabilities"] != pointers:
+        raise ValueError("Point capabilities at the installed driver, verify skill and feature index")
+    for path in pointers.values():
+        owned_file(path)
+    feature_map = ROOT / pointers["feature_map"]
+    index = re.findall(r"\]\(([a-z-]+\.md)\) \| ([^|\n]+)\| ([^|\n]+)\|", feature_map.read_text())
+    scripts = [s for _, cell, _ in index for s in re.findall(r"`([a-z:-]+)`", cell)]
+    if sorted(scripts) != sorted(json.loads(owned_file("package.json").read_text())["scripts"]):
+        raise ValueError("Index every npm script exactly once in the feature table")
+    if set(schema["subsystems"]) != set(JOURNEYS):
+        raise ValueError("Register every NTULearn journey once")
+    sources = {str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.mjs")}
+    journeys = set()
+    bound = set()
+    for name, (driver, skill, flows, commands) in JOURNEYS.items():
+        area = schema["subsystems"][name]
+        page = {"custody": "copy-audit-renumber", "cli-and-checks": "cli-checks"}.get(name, name)
+        if area["journey"] != f"{VERIFY}/features/{page}.md" or area["behavior"] != [*RECIPE, driver]:
+            raise ValueError(f"Wrong feature or driver for {name}")
+        filename = owned_file(area["journey"]).name
+        row, entries = next(((cmd, files) for page, cmd, files in index if page == filename), ("", ""))
+        if sorted(re.findall(r"`([a-z:-]+)`", row)) != sorted(commands.split()):
+            raise ValueError(f"Map {name} to its public commands: {commands}")
+        journeys.add(filename)
         formal = area["formal"]
-        skill = owned_file(formal["skill"])
-        if skill in skills or not skill.read_text().startswith("---\nname: "):
-            raise ValueError(f"{name} needs a dedicated discoverable formal skill")
-        skills.add(skill)
-        owned_file(formal["bindings"])
-        owned_file(formal["suite"])
-        argv(formal["command"])
+        directory = f".agents/skills/{skill}"
+        if (formal["skill"] != f"{directory}/SKILL.md" or formal["bindings"] != f"{directory}/source.sha256"
+                or formal["controls"] != [f"{directory}/controls.json"]
+                or not owned_file(formal["skill"]).read_text().startswith(f"---\nname: {skill}\ndescription: ")):
+            raise ValueError(f"Use {skill}'s own skill, bindings and named controls for {name}")
         expected_controls(formal)
-        if "chart" in formal:
-            owned_file(formal["chart"])
-        for pointer in formal.get("charts", {}).values():
-            owned_file(pointer)
-    if indexed != journeys or indexed != {p.name for p in feature_map.parent.glob("*.md") if p != feature_map}:
-        raise ValueError("Feature index, journey files, and schema coverage differ")
+        suite = f"{VERIFY}/scripts/" + ("schema-proof.py" if driver == "cli" else "flow-proof.mjs")
+        command = ["python3", "-B", suite] if driver == "cli" else ["node", suite, name]
+        if formal["suite"] != suite or formal["command"] != command:
+            raise ValueError(f"Run the registered formal suite for {name}")
+        charts = {flow: f"{directory}/{flow}.mmd" for flow in flows}
+        if formal.get("charts", {}) != charts or formal.get("chart") != next(iter(charts.values()), None):
+            raise ValueError(f"Match the important flows for {name}: {', '.join(flows)}")
+        binding = owned_file(formal["bindings"]).read_text().splitlines()
+        paths = {line[66:] for line in binding if re.fullmatch(r"[0-9a-f]{64}  [^\s]+", line)}
+        routes = set(re.findall(r"`([^`]+)`", entries))
+        owned = {path for path in sources if any(
+            fnmatchcase(path, f"src/{pattern}.mjs") for pattern in SOURCE_GROUPS[driver]
+        )}
+        required = {suite, formal["skill"], area["journey"], RECIPE[1], *charts.values(),
+                    *formal["controls"], *routes, *owned, "src/cli.mjs", "src/config.mjs"}
+        if driver in ("session", "copy", "watchdog"):
+            required.add(f"{VERIFY}/scripts/campus.mjs")
+        if len(paths) != len(binding) or not routes or not required <= paths:
+            raise ValueError(f"Bind each {name} entry point and proof input in {formal['bindings']}: {sorted(required - paths)}")
+        for path in paths:
+            owned_file(path)
+        bound.update(paths)
+    files = {p.name for p in feature_map.parent.glob("*.md") if p != feature_map}
+    if sorted(page for page, _, _ in index) != sorted(journeys) or files != journeys:
+        raise ValueError("Feature index, journey files and schema coverage differ")
+    missing = (sources | {*pointers.values(), RECIPE[1], "repo-schema.json", "package-lock.json"}) - bound
+    if missing:
+        raise ValueError(f"Bind uncovered sources to their owning suites: {sorted(missing)}")
     return schema
 
 
@@ -121,6 +151,26 @@ def reviewed_guard(base, head, template_tree):
 
 def control_names(content):
     return sorted(re.findall(r"^CONTROL ([a-z][a-z-]+)$", content.decode(errors="replace"), re.M))
+
+
+def run_formal(name, formal, run):
+    run(f"{name}-bindings", ("shasum", "-a", "256", "-c", formal["bindings"]))
+    run(f"{name}-formal", formal["command"], controls=expected_controls(formal))
+
+
+def exercise(schema, action, selected):
+    def checked(name, command, controls=None):
+        result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, timeout=360)
+        sys.stdout.buffer.write(result.stdout)
+        if result.returncode or (controls is not None and control_names(result.stdout) != controls):
+            raise ValueError(f"{name} failed or did not demonstrate all named controls")
+
+    for name in [selected] if selected else schema["subsystems"]:
+        area = schema["subsystems"][name]
+        if action == "drive":
+            checked(name, area["behavior"])
+        else:
+            run_formal(name, area["formal"], checked)
 
 
 def verify(schema, base, out, template_tree):
@@ -159,10 +209,8 @@ def verify(schema, base, out, template_tree):
     run("native-checks", ("npm", "run", "check"))
     run("credential-scan", ("scripts/check-secrets.sh", f"{base}..{head}"))
     for name, area in schema["subsystems"].items():
-        formal = area["formal"]
         run(f"{name}-behavior", area["behavior"])
-        run(f"{name}-bindings", ("shasum", "-a", "256", "-c", formal["bindings"]))
-        run(f"{name}-formal", formal["command"], controls=expected_controls(formal))
+        run_formal(name, area["formal"], run)
     if git("rev-parse", "HEAD") != head or git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Source changed during verification")
     result = {"schema_version": 1, "head": head, "base": base, "tree": tree, "template_tree": template_tree,
@@ -291,8 +339,9 @@ def main():
     commands.add_parser("schema")
     commands.add_parser("features")
     commands.add_parser("doctor")
-    for action in ("feature", "drive"):
-        commands.add_parser(action).add_argument("name")
+    commands.add_parser("feature").add_argument("name", choices=JOURNEYS)
+    for action in ("drive", "formal"):
+        commands.add_parser(action).add_argument("name", nargs="?", choices=JOURNEYS)
     check = commands.add_parser("verify")
     check.add_argument("--base", required=True)
     check.add_argument("--output", type=Path, required=True)
@@ -318,7 +367,7 @@ def main():
         elif options.command == "feature":
             print(owned_file(schema["subsystems"][options.name]["journey"]).read_text(), end="")
         else:
-            return subprocess.run(schema["subsystems"][options.name]["behavior"], cwd=ROOT, check=False).returncode
+            exercise(schema, options.command, options.name)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"NTULearn verification incomplete: {error}", file=sys.stderr)
         return 2

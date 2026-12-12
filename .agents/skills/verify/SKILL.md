@@ -1,73 +1,70 @@
 ---
 name: verify
-description: Drive ntulearn's real CLI with isolated offline fixtures and retained evidence. Use to verify changes or follow its feature map; upstream commands still require the Owner.
+description: Drive NTULearn offline, replay subsystem controls and check evidence before delivery. Use npm run verify only for an Owner-run live presence audit.
 ---
 
-# Verify ntulearn
-
-Read [the feature index](features/README.md), then the affected feature. This skill drives the CLI; `npm run verify` is the separate, live course-presence audit.
+# Verify NTULearn
 
 ## Launch
 
-From the checkout root, use Node `^22.13.0 || >=24` and run exactly `npm ci --ignore-scripts`. No build, server, browser download, or media setup is needed. Ready means installation exits `0` and doctor passes.
-
-Each CLI invocation gets a fresh OS temporary directory and an explicit `NTULEARN_CONFIG_PATH`. Never substitute the real configuration, profile, or Drive. The helper runs short processes serially; there is no shared app instance.
+From the checkout root use Node `^22.13.0 || >=24`, Python 3.9+, Git and
+`npm ci --ignore-scripts`. Use private temporary storage. The driver supplies
+synthetic configuration and destinations. Never substitute student data.
 
 ## Doctor
 
-Run `node .agents/skills/verify/scripts/drive.mjs doctor`. It drives real `capabilities` and `check contracts`, requires schema version `1`, script/index parity, and passing repository contracts. Every journey runs doctor first and repeats it after an unexpected result before stopping. Expected refusals are assertions, not surprises.
-
-After a doctor or harness failure, inspect its evidence. Correct skill drift within this directory and retry once with fresh evidence. Report product failures; do not weaken assertions. A stopped or timed-out child must settle before another drive.
+`bin/ntulearn-agent doctor` checks the profile, runs `capabilities` and
+`check contracts`, and prints the evidence path. Each drive includes doctor.
+If a run fails, inspect the first failing record and any follow-up doctor
+result. Correct the cause before retrying with fresh evidence.
 
 ## Drive
 
-Use `bin/ntulearn-agent features`, `bin/ntulearn-agent feature NAME`, and
-`bin/ntulearn-agent drive NAME` to discover and drive the registered journeys.
-For example, `bin/ntulearn-agent drive offline-library` runs the ordinary
-library CLI against synthetic course files.
+Choose a name from [the map](features/README.md). From the root, for example,
 
-Run `bin/ntulearn-agent schema` for bounded formal coverage, source bindings,
-and important flow charts. To prove a clean candidate, run
-`bin/ntulearn-agent verify --base FULL_SHA --output ABS` after installing the
-TLC tool in the additive publication skill. For adoption, supply
-`--template-tree TREE` using the independently reviewed local Git tree. Use
-a fresh external output directory and external temporary paths. Review the
-exact report and logs with
-`bin/ntulearn-agent land --pr NUMBER --proof ABS/report.json`. Supply the same
-reviewed `--template-tree TREE` for first adoption. Add `--apply` for the
-explicit squash after review. The command verifies the retained report,
-runs the protected-byte guard, and checks the required hosted contexts on
-the current PR. It does not rerun the suite.
+```sh
+bin/ntulearn-agent features
+bin/ntulearn-agent feature offline-library
+bin/ntulearn-agent drive offline-library
+bin/ntulearn-agent formal offline-library
+```
 
-Use `node .agents/skills/verify/scripts/drive.mjs` followed by one journey:
-
-| Journey | Proof |
-| --- | --- |
-| `cli` | Script/index parity, capability selections, private evidence readback, unselected checks, usage |
-| `local` | Profile/destination alias safety, nonobject config refusal, bounded no-follow receipt/digest reads, local status |
-| `library` | Literal passages and Unicode locations, bounded omissions, safe HTML/CSP, receipt independence, local exclusions/refusals |
-| `session` | Missing-config refusals for login and discovery |
-| `copy` | Missing-config refusals for sync, presence audit, and renumber |
-| `watchdog` | Missing-config refusal for the scheduled run |
-
-The last three prove the configuration boundary only. Report full journeys as `verified-unreachable`, with the attempted route and the feature's Owner/auth/Drive prerequisites. The Owner invokes actual live commands. Do not open Chrome, inspect session contents, or spend the saved session to improve coverage.
-
-Run the repository's existing checks once when relevant: `npm run check -- --evidence .scratch/check-evidence-unique`. Replace `unique` with a fresh suffix. This preserves original failing invocation details; use them rather than adding another check framework. `check:syntax`, `check:contracts`, `test`, `lint`, and `format:check` are indexed alternatives. `format` writes repository files; reserve it for deliberate formatting work.
-
-CI runs the existing checks, then all six helper journeys. Failures print bounded check captures and synthetic journey evidence in the job log. Its green gate proves offline behavior and configuration refusals; full Owner journeys retain their prerequisites.
+Omit the name to run all journeys. `schema` prints their exact commands,
+bindings, controls and charts. `drive` tests the CLI, including refusals.
+`formal` checks hashes and runs the bounded models and counterexamples.
+The reader uses installed Chrome offline. Session, custody and watchdog use
+a synthetic campus. Only the Owner can confirm live access, writes or retries.
 
 ## Evidence
 
-Each helper invocation prints its unique `.scratch/verify-*` directory. One JSON record per command retains the configuration override, stdout, stderr, exit code, signal/settlement, assertions, and before/after fixture modes, types, link targets and regular-file SHA-256 hashes. `run.json` states outcome and unreachable prerequisites. The CLI journey also retains a separate fresh `.scratch/check-evidence-*` directory and records its verified receipts. Synthetic filesystem inputs cross production boundaries; no internal setters or mocked NTULearn responses count as live proof.
+Inspect `.scratch/verify-*/run.json` and each command record for exit, output,
+assertions, before/after hashes and cleanup. `verified-unreachable` identifies
+the remaining live prerequisites. Formal logs list traces and `CONTROL` names.
+For each changed source review the diff and its model, replay the affected
+cases and refresh the owning `source.sha256` entries after checking correspondence.
 
-Expected observations must match both exit code and structured result. A local pass leaves session validity and upstream completeness unrun. For Owner-run mutations, retain private before/after destination evidence and the real report; a refusal does not prove download, rename, or retry behavior.
+For delivery, install TLC with `node .agents/skills/additive-publication/scripts/setup.mjs`.
+From a clean committed checkout use the full protected base and a new absolute
+output directory outside the checkout.
+
+```sh
+bin/ntulearn-agent verify --base "$BASE" --output "$OUT"
+bin/ntulearn-agent land --pr "$PR" --proof "$OUT/report.json"
+```
+
+Check `report.json` and logs against the reviewed head and base. Add `--apply`
+to `land` only for the protected squash. Follow [the engineering guide](../../../docs/engineering.md)
+for a template upgrade.
 
 ## Cleanup
 
-The helper removes only its temporary fixture directories, in `finally`, and confirms each saved evidence record exists after cleanup. Evidence stays in `.scratch/verify-*`, including failed attempts. Never clear shared state or kill processes by name.
-
-The fixed command set uses short in-process offline routes and early configuration refusals. Each child has a 15-second limit and 2 MiB per output stream. Timeout or interruption kills that exact child, then waits for its close. Unconfirmed settlement preserves the fixture and stops further driving. Never add browser sessions or subprocess-spawning checks to this runner; use the existing check command for those.
+Wait for children to close. An unconfirmed stop can leave a fixture for
+inspection. Keep the evidence private. Remove only settled fixtures and
+scratch directories from your own run.
 
 ## Helpers
 
-`scripts/drive.mjs` is executable; the invocations need Node and installed repository dependencies. The local journey additionally uses POSIX `mkfifo` to create empty synthetic pipes. Keep the six feature files indexed as commands change. For a full source-and-drive upkeep pass, use the installed `maintain-verification-skill` skill against this directory; retain its per-feature coverage and unreachable reasons.
+[scripts/drive.mjs](scripts/drive.mjs) needs POSIX `mkfifo` for local evidence.
+Full proof also needs `shasum`, `lockf` on macOS or `flock` on Linux, Java 11+
+and the [credential scan](../../../scripts/check-secrets.sh). Set
+`TLA2TOOLS_JAR` to reuse a verified local jar.

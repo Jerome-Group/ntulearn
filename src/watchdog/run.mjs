@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { clearTimeout, setTimeout as schedule } from "node:timers";
 import { setTimeout as sleep } from "node:timers/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { INITIAL_WATCHDOG_TIMEOUT_MS } from "../config.mjs";
+import { DEFAULT_WATCHDOG_TIMEOUT_MS } from "../config.mjs";
 import { isDirectoryPresent, writeAtomically } from "../sync/files.mjs";
 import {
   identityProviderSignInStalled,
@@ -367,7 +367,7 @@ function parseReport(stdout) {
 }
 
 function timeoutFor(config) {
-  return config.watchdogTimeoutMs ?? INITIAL_WATCHDOG_TIMEOUT_MS;
+  return config.watchdogTimeoutMs ?? DEFAULT_WATCHDOG_TIMEOUT_MS;
 }
 
 function shouldRetry({ sync, verify }) {

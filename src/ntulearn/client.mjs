@@ -9,7 +9,6 @@ export async function openClient(profilePath) {
   return new NtulearnClient(context, token);
 }
 
-// Everything this repository reads out of NTULearn, as the student who is signed in can see it.
 class NtulearnClient {
   #context;
   #token;

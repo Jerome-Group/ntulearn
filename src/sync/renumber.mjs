@@ -12,8 +12,6 @@ import { resolveSourceEditions } from "./source-editions.mjs";
 import { courseState } from "./state.mjs";
 import { renumberFile, renumberRecoveries } from "./renumber-files.mjs";
 
-// Why something the numbering has moved was left where it is. Said in the report rather than
-// counted, because each is a different fact about the destination and only the first is ordinary.
 const CHANGED = "it has changed since the sync wrote it";
 const UNRECORDED = "no recorded digest, so there is nothing to hold it against";
 const FOLDER_REFUSAL =
@@ -30,9 +28,6 @@ const SOURCE_FAILURES = {
     "source placement is not an unchanged regular file; inspect it before retrying",
 };
 
-// Renaming stays opt-in because changing a path can break student links (ADR-0010/0031).
-// Source selection alone does not grant permission. State and current-page accepted-byte proof
-// remain separate requirements (ADR-0029).
 export async function renumberCourse({ client, course, state }) {
   const pending = await renumberRecoveries(course.destination);
   if (pending.length)
@@ -209,8 +204,6 @@ function said(each, destination) {
   };
 }
 
-// A refused course is beside the courses rather than among them, exactly as `verify` reports one
-// (ADR-0005): it was never read, so it has nothing to renumber and no row like the others.
 export function renumberReport(courses, refused = []) {
   const blocked = total(courses, "blocked");
   const recoveries = total(courses, "recoveries");
