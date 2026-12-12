@@ -18,7 +18,7 @@ test("defaults the profile and state paths, and resolves them against the root",
   assert.equal(config.profilePath, resolve(root, ".data/chrome-profile"));
   assert.equal(config.statePath, resolve(root, ".data/state.json"));
   assert.equal(config.driveMountPath, null);
-  assert.equal(config.watchdogTimeoutMs, 900_000);
+  assert.equal(config.watchdogTimeoutMs, 1_200_000);
   assert.equal(Object.hasOwn(config, "media"), false);
   assert.deepEqual(config.courses, []);
 });
@@ -174,8 +174,6 @@ for (const alias of [false, true]) {
   }
 }
 
-// A destination is hand-edited JSON, so a trailing separator or a `..` is ordinary rather than
-// exotic — and either one used to make a nested folder read as an unrelated one (#34).
 test("sees through the ways a hand-written path can spell the same folder", async () => {
   const root = await repositoryWith(
     JSON.stringify({
@@ -188,8 +186,6 @@ test("sees through the ways a hand-written path can spell the same folder", asyn
   await assert.rejects(loadConfig(root), /is inside course CC0006's/);
 });
 
-// macOS and Google Drive are both case-insensitive, so these are one folder on the machine this
-// runs on, and two courses would interleave into it.
 test("rejects destinations that differ only in case", async () => {
   const root = await repositoryWith(
     JSON.stringify({

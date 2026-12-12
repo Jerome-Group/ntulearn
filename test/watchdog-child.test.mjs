@@ -184,6 +184,17 @@ test("rejects exit contradictions and signals even after a valid reply", async (
   }
 });
 
+test("the locked reply limit counts UTF-8 bytes including trailing whitespace", async (t) => {
+  const f = await fixture(t);
+  const digest = { ...CURRENT, message: "资料" };
+  const body = JSON.stringify(digest);
+  const reply = (bytes) =>
+    `process.stdout.write(${JSON.stringify(body)} + " ".repeat(${bytes - Buffer.byteLength(body)}))`;
+  assert.deepEqual(await f.run(reply(65536)), { digest, exitCode: 0 });
+  await assert.rejects(f.run(reply(65537)), /without a valid digest.*Inspect/);
+  await assertPriorRetained(f);
+});
+
 test("drains oversized child output through close before reporting failure", async (t) => {
   const f = await fixture(t);
   const marker = join(f.root, "drained");
