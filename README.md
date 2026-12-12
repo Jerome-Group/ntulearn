@@ -36,7 +36,9 @@ Open the module’s `Media Gallery/Week 1` through `Week 13`. Each Markdown
 lesson links to its TXT and the local video. On the Mac, use **Play local
 video** with the library mounted. The text, math and diagrams travel with
 the module. Drive web preview cannot open a Mac volume. For the private
-collection, open `Recordings.html` at the library root.
+collection, open `Recordings.html` at the library root. Its Text links omit
+cue labels even when only captions are available. A caption preview can
+help you find the right lecture while a video remains unavailable.
 
 Academic OS owns placement. If only the teaching week is known, its
 Monday is labeled as an estimate. Conflicting dates and recordings without

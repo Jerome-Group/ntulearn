@@ -15,8 +15,11 @@ Restore the record and verify reuse. Stop the writer on each side of the
 first PDF link. Recover the PDF only when its bytes match the pending
 record. An annotation must survive the retry.
 
-Open the synthetic index and compare the recording and text hashes with
-`recordings.json`. Move the linked text aside. Verification must fail and
+Open the synthetic index and compare the recording and source hashes with
+`recordings.json`. Follow the Text link for a private clip and the preview
+for a gallery entry without video. Check for spoken times and gap notices
+without cue labels. Preserve the timed originals and any edited preview.
+Move the linked text aside. Verification must fail and
 resuming the pull must recreate the missing copy. A successful filing needs
 the expected site identity, current receipt and manual result. Check the
 exit code and the gaps. Reopen the filed copy through the consumer.

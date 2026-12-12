@@ -76,7 +76,7 @@ function quote(paragraph: string) {
 
 const cue = /^\[(\d+):(\d\d):(\d\d)(?:[ \t]*[-–—][ \t]*\d+:\d\d:\d\d)?\][ \t]*/;
 
-function withoutCue(text: string) {
+export function withoutCue(text: string) {
   return text
     .split("\n")
     .map((line) => line.replace(cue, ""))
