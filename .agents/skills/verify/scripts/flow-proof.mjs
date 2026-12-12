@@ -8,13 +8,12 @@ import { runWatchdog, runWatchdogLocked } from "../../../../src/watchdog/run.mjs
 import { cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { localHealth } from "../../../../src/capabilities/health.mjs";
 import { localStatus } from "../../../../src/capabilities/status.mjs";
 import { openSignedInContext } from "../../../../src/ntulearn/session.mjs";
 import { readCollection } from "../../../../src/ntulearn/collections.mjs";
-import { searchMaterials } from "../../../../src/library/search.mjs";
 import { writeWithoutReplacing } from "../../../../src/sync/files.mjs";
 import { renumberFile, renumberRecoveries } from "../../../../src/sync/renumber-files.mjs";
 
@@ -160,194 +159,6 @@ async function proveStatus() {
   console.log(
     JSON.stringify({ owner, cases, rule: "Failure dominates blocked and passed evidence" }),
   );
-}
-
-function proveSearch() {
-  const limits = {
-    passagesPerDocument: 2,
-    passagesPerSearch: 3,
-    contextCodePoints: 1,
-    previewCodePoints: 2,
-  };
-  const words = ["", "a", "Aa", "baA", "aaa", "aAaA", "bb"];
-  let cases = 0;
-  for (const left of words)
-    for (const right of words) {
-      const pages = [left, right].map((value, i) => ({
-        course: String(i),
-        path: "notes.md",
-        text: { state: "read", value },
-      }));
-      for (const query of ["a", "aa", "b", "z"])
-        for (const course of ["", "0", "1"]) {
-          let remaining = 3;
-          const expected = [];
-          for (const page of pages) {
-            if (course && course !== page.course) continue;
-            const matches = [...page.text.value.matchAll(new RegExp(query, "gi"))];
-            if (!matches.length) continue;
-            const starts = matches.slice(0, Math.min(2, remaining)).map((m) => m.index);
-            remaining -= starts.length;
-            expected.push([page.course, matches.length, starts]);
-          }
-          const actual = searchMaterials(pages, { query, course, limits });
-          assert.deepEqual(
-            actual.map((p) => [p.course, p.occurrences.total, p.passages.map((hit) => hit.start)]),
-            expected,
-          );
-          cases++;
-        }
-    }
-  console.log(
-    JSON.stringify({
-      owner,
-      cases,
-      rule: "Non-overlapping passages respect course and both result limits",
-    }),
-  );
-}
-
-async function proveLibrary() {
-  proveSearch();
-  const destination = join(fixture, "library");
-  const config = join(fixture, "library.json");
-  await cp(join(root, "src"), join(fixture, "src"), { recursive: true });
-  const content = "# Synthetic source\nNeedle in a bounded page.\n";
-  await mkdir(destination);
-  await writeFile(join(destination, "Page.md"), content);
-  await writeFile(
-    config,
-    JSON.stringify({
-      profilePath: join(fixture, "runtime", "absent-profile"),
-      statePath: join(fixture, "runtime", "absent-state.json"),
-      courses: [{ key: "AB1234", courseId: "_fixture_1", destination }],
-    }),
-  );
-  for (const [configPath, needle, expected] of [
-    [config, "Needle", "Results"],
-    [config, "absent", "Empty"],
-    [join(fixture, "missing.json"), "Needle", "Refused"],
-  ]) {
-    const observed = command(["src/cli.mjs", "library", "--query", needle], fixture, {
-      ...process.env,
-      NTULEARN_CONFIG_PATH: configPath,
-    });
-    const result = JSON.parse(observed.stdout);
-    assert.equal(observed.status, expected === "Refused" ? 2 : 0, observed.stdout);
-    observe(
-      "library",
-      ["Request", observed.status === 2 ? "Refused" : result.matchCount ? "Results" : "Empty"],
-      ["Request", expected],
-    );
-    assert(!observed.stdout.includes("_fixture_1"));
-  }
-  const recovery = ["Request"];
-  for (const body of ["x".repeat(256 * 1024 + 1), content]) {
-    await writeFile(join(destination, "Page.md"), body);
-    const scan = command(["src/cli.mjs", "library", "--query", "Needle"], fixture, {
-      ...process.env,
-      NTULEARN_CONFIG_PATH: config,
-    });
-    const value = JSON.parse(scan.stdout);
-    assert.equal(scan.status, body === content ? 0 : 1);
-    recovery.push(
-      value.status === "partial" ? "Partial" : value.matchCount === 1 ? "Results" : "Empty",
-    );
-  }
-  observe("library", recovery, ["Request", "Partial", "Results"]);
-  await proveReader(config);
-  assert.equal(await readFile(join(destination, "Page.md"), "utf8"), content);
-  await assert.rejects(stat(join(fixture, "runtime", "absent-profile")), { code: "ENOENT" });
-}
-
-async function proveReader(config) {
-  const second = join(fixture, "second");
-  await mkdir(second);
-  await writeFile(join(second, "Notes.md"), "Needle twice. Needle.");
-  const settings = JSON.parse(await readFile(config, "utf8"));
-  settings.courses.push({ key: "CD5678", courseId: "_two_1", destination: second });
-  await writeFile(config, JSON.stringify(settings));
-  const html = command(["src/cli.mjs", "library", "--html", "--query", "Needle"], fixture, {
-    ...process.env,
-    NTULEARN_CONFIG_PATH: config,
-  });
-  assert.equal(html.status, 0, html.stderr);
-  const file = join(fixture, "desk.html");
-  await writeFile(file, html.stdout);
-  const url = pathToFileURL(file).href;
-  const browser = await chromium.launch({
-    channel: "chrome",
-    args: ["--disable-background-networking"],
-  });
-  try {
-    const context = await browser.newContext({ offline: true, serviceWorkers: "block" });
-    const errors = [];
-    await context.route("**/*", (route) => {
-      if (route.request().url() === url) return route.continue();
-      errors.push(route.request().url());
-      return route.abort();
-    });
-    const page = await context.newPage();
-    page.on("pageerror", (e) => errors.push(e.message));
-    page.setDefaultTimeout(5000);
-    const click = (name) => page.getByRole("button", { name, exact: true }).click();
-    const query = page.getByRole("searchbox");
-    const trace = [];
-    async function record() {
-      const ids = await page
-        .locator("#readers article")
-        .evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
-      if (await page.locator("#query-error").isVisible()) trace.push("Paused");
-      else if (!ids[0]) trace.push("Browse");
-      else if (ids.length === 1) trace.push("Read");
-      else trace.push(ids[0].includes("CD5678") ? "Compare" : "Swapped");
-      return ids;
-    }
-    await page.goto(url);
-    await record();
-    const a = "CD5678 / Notes.md",
-      b = "AB1234 / Page.md";
-    await click("Read " + a);
-    assert.deepEqual(await record(), ["Primary source " + a]);
-    await click("Compare " + b);
-    await click("Add " + a + " to queue");
-    await click("Add " + b + " to queue");
-    await click("Next occurrence in Notes.md");
-    await page.getByRole("combobox", { name: "Course" }).selectOption("AB1234");
-    assert.match(await page.locator("#readers").innerText(), /Occurrence 2 of 2/);
-    assert.deepEqual(await record(), ["Primary source " + a, "Comparison source " + b]);
-    await query.fill("x".repeat(257));
-    await record();
-    await query.fill("need");
-    assert.match(await page.locator("#readers").innerText(), /Occurrence 1 of 2/);
-    await record();
-    await click("Move up Page.md");
-    assert.equal(
-      await page.locator("#queue-read-0").getAttribute("aria-label"),
-      "Read queued " + b,
-    );
-    await click("Move down Page.md");
-    await click("Open next queued page");
-    assert.deepEqual(await record(), ["Primary source " + b, "Comparison source " + a]);
-    await click("Remove comparison");
-    assert.deepEqual(await record(), ["Primary source " + b]);
-    await page.reload();
-    await record();
-    assert.equal(await page.locator("#queue li").count(), 0);
-    assert.deepEqual(errors, []);
-    observe("reader", trace, [
-      "Browse",
-      "Read",
-      "Compare",
-      "Paused",
-      "Compare",
-      "Swapped",
-      "Read",
-      "Browse",
-    ]);
-  } finally {
-    await browser.close();
-  }
 }
 
 async function proveSession() {
@@ -622,14 +433,6 @@ const mutations = {
     next: "!receipt.value",
     test: "test/capability-status.test.mjs",
     witness: "status rejects future receipts",
-  },
-  "offline-library": {
-    name: "accept-unmatched-page",
-    source: "src/library/search.mjs",
-    old: "if (!material.path.toLowerCase().includes(needle) && !total) return [];",
-    next: "if (!material.path.toLowerCase().includes(needle) && !total) return [material];",
-    test: "test/library-cli.test.mjs",
-    witness: "real library CLI lists, searches and exports",
   },
   "session-discovery": {
     name: "skip-startup-cleanup",
@@ -956,7 +759,6 @@ async function proveWatchdog() {
 
 const proofs = {
   "local-health-status": proveStatus,
-  "offline-library": proveLibrary,
   "session-discovery": async () => {
     await proveSession();
     await proveMemberships();

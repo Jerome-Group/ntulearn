@@ -13,7 +13,7 @@ then calls the driver, `capabilities` and `check contracts`. Owner-only,
 browser and network classifications must agree for the six live commands.
 The local tools must reach their declared scripts.
 
-Review the rejected variants across all six owners. `offline-runs-live`
+Review the rejected variants across all five owners. `offline-runs-live`
 routes status to sync. `missing-owned-binding` removes the session source
 while custody still lists it. Both must fail for those reasons. This checks
 the registered paths and arguments. The other suites exercise their effects.

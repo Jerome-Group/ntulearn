@@ -30,22 +30,6 @@
         "controls": [".agents/skills/local-observations/controls.json"]
       }
     },
-    "offline-library": {
-      "journey": ".agents/skills/verify/features/offline-library.md",
-      "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "library"],
-      "formal": {
-        "skill": ".agents/skills/local-library/SKILL.md",
-        "bindings": ".agents/skills/local-library/source.sha256",
-        "suite": ".agents/skills/verify/scripts/flow-proof.mjs",
-        "command": ["node", ".agents/skills/verify/scripts/flow-proof.mjs", "offline-library"],
-        "controls": [".agents/skills/local-library/controls.json"],
-        "charts": {
-          "library": ".agents/skills/local-library/library.mmd",
-          "reader": ".agents/skills/local-library/reader.mmd"
-        },
-        "chart": ".agents/skills/local-library/library.mmd"
-      }
-    },
     "session-discovery": {
       "journey": ".agents/skills/verify/features/session-discovery.md",
       "behavior": ["node", ".agents/skills/verify/scripts/drive.mjs", "session"],

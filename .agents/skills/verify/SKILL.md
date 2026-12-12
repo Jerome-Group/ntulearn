@@ -24,15 +24,15 @@ Choose a name from [the map](features/README.md). From the root, for example,
 
 ```sh
 bin/ntulearn-agent features
-bin/ntulearn-agent feature offline-library
-bin/ntulearn-agent drive offline-library
-bin/ntulearn-agent formal offline-library
+bin/ntulearn-agent feature custody
+bin/ntulearn-agent drive custody
+bin/ntulearn-agent formal custody
 ```
 
 Omit the name to run all journeys. `schema` prints their exact commands,
 bindings, controls and charts. `drive` tests the CLI, including refusals.
 `formal` checks hashes and runs the bounded models and counterexamples.
-The reader uses installed Chrome offline. Session, custody and watchdog use
+Session, custody and watchdog use
 a synthetic campus. Only the Owner can confirm live access, writes or retries.
 
 ## Evidence

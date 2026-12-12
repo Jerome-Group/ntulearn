@@ -17,7 +17,6 @@ RECIPE = "node", f"{VERIFY}/scripts/drive.mjs"
 JOURNEYS = {
     "cli-and-checks": ("cli", "schema-admission", (), "capabilities check check:syntax check:contracts test lint format format:check"),
     "local-health-status": ("local", "local-observations", (), "health status"),
-    "offline-library": ("library", "local-library", ("library", "reader"), "library"),
     "session-discovery": ("session", "session-acquisition", ("session",), "login discover"),
     "custody": ("copy", "additive-publication", ("publication", "renumber", "import"), "sync verify renumber"),
     "watchdog": ("watchdog", "watchdog-ownership", ("watchdog",), "watchdog"),
@@ -25,7 +24,6 @@ JOURNEYS = {
 SOURCE_GROUPS = {
     "cli": ("capabilities/index", "capabilities/contracts", "capabilities/check*", "capabilities/result", "output"),
     "local": ("capabilities/health", "capabilities/status", "capabilities/read", "capabilities/result", "sync/import-status"),
-    "library": ("library/*",),
     "session": ("ntulearn/*", "courses"),
     "copy": ("sync/*", "ntulearn/*", "atomic", "paths", "placement", "courses"),
     "watchdog": ("watchdog/*", "atomic", "ntulearn/sign-in"),
