@@ -15,7 +15,7 @@ import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../src/config.ts";
-import { MANIFEST } from "../src/evidence.ts";
+import { MANIFEST, manifestSchema } from "../src/evidence.ts";
 import { courseMedia } from "../src/media/embeds.ts";
 import { offeringIndex } from "../src/media/index.ts";
 import { saveText } from "../src/media/library.ts";
@@ -773,6 +773,56 @@ test("a manual pull reads manifest HTML embeds and links the new attached clip p
   );
   assert(!existsSync(calls));
 });
+
+for (const mode of ["large", "deep"] as const) {
+  test(`a ${mode} HTML attachment leaves unrelated media readable and reports partial coverage`, async (t) => {
+    const { root, file, entries, run, save } = fixture(t);
+    const tools = join(root, "tools");
+    mkdirSync(tools);
+    mediaFixture(tools);
+    save({ courses: [{ ...entries[0], visualLessons: false }, entries[1]] });
+    const folder = entries[0]!.destination;
+    const step = "attached-" + mode;
+    for (const files of [3, 0]) {
+      const result = run(step, 1, "pull", "AB1234").results[0];
+      assert.equal(result.status, "complete");
+      assert.equal(result.verification, "passed");
+      assert.equal(result.media.status, "partial");
+      assert.equal(result.media.unresolved, 1);
+      assert.equal(result.media.embeds, 1);
+      assert.equal(result.media.matched, 1);
+      assert.equal(result.transfers.files, files);
+
+      const report = JSON.parse(readFileSync(join(folder, "recordings.json"), "utf8"));
+      assert.deepEqual(report.errors, [
+        "01 Week 1/01 Packed.html · " +
+          (mode === "large"
+            ? "HTML attachment exceeds the media scan limit."
+            : "Could not read the HTML attachment for media references."),
+      ]);
+      const index = readFileSync(join(folder, "Recordings.html"), "utf8");
+      assert.match(index, /href="\.\/01%20Week%201\/01%20Overview\.mp4">Video</);
+      assert.doesNotMatch(index, /Still missing a local pair/);
+      const verified = run(step, 1, "verify", "AB1234").sites[0];
+      assert.equal(verified.status, "complete");
+      assert.equal(verified.media.status, "partial");
+    }
+
+    const site = (await loadConfig(root, file)).courses[0]!;
+    const manifest = readFileSync(join(folder, MANIFEST));
+    const packed = manifestSchema
+      .parse(JSON.parse(manifest.toString()))
+      .entries.find((item) => item.relativePath.endsWith("/01 Packed.html"));
+    assert(packed);
+    const path = join(folder, packed.relativePath);
+    const bytes = readFileSync(path);
+    assert.equal(sha256(bytes), packed.sha256);
+    if (mode === "large") assert.equal(bytes.length, 16 * 1024 * 1024 + 1);
+    bytes[0] = 0;
+    writeFileSync(path, bytes);
+    await assert.rejects(courseMedia(site, sha256(manifest)), /changed/);
+  });
+}
 
 test("course media rejects a replaced manifest before reading attachment bytes", async (t) => {
   const { root, file, run, save, entries } = fixture(t);
