@@ -3,14 +3,14 @@ import { createInterface } from "node:readline/promises";
 import { loadConfig, Problem } from "./config.ts";
 import { openClient } from "./ntulearn/client.ts";
 import { openLoginWindow } from "./ntulearn/session.ts";
-import { pull, scheduleSites } from "./pull.ts";
+import { pull, retryFiling, scheduleSites } from "./pull.ts";
 import { Busy, progress, runImport, withProfile } from "./run.ts";
 import { health, status } from "./schedule.ts";
 import { reason } from "./sync/import.ts";
 import { verify } from "./verify.ts";
 
 const usage =
-  "Use pull [key|all], status or verify [key|all]. Also available: login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog.";
+  "Use pull [key|all], status or verify [key|all]. Also available: retry-filing, login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog.";
 
 async function main([command, key, ...other]: string[]) {
   if (
@@ -23,6 +23,7 @@ async function main([command, key, ...other]: string[]) {
       "watchdog",
       "schedule-sites",
       "pull",
+      "retry-filing",
       "sync",
       "verify",
     ].includes(command) ||
@@ -44,6 +45,8 @@ async function main([command, key, ...other]: string[]) {
     case "schedule-sites":
       if (!key) throw new Problem(usage);
       return scheduleSites(config, key);
+    case "retry-filing":
+      return retryFiling(config);
     case "pull":
       return pull(config, key);
     case "verify":

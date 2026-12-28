@@ -218,9 +218,11 @@ export async function acquire(
     signal?.throwIfAborted();
     if (!players.has(id) || typeof result !== "string") players.set(id, result);
   };
+  const started = performance.now();
   const gallery = await client.gallery(snapshot, (frame, cards) =>
     visitCards(frame, cards, site, accept),
   );
+  const walked = performance.now();
   metrics.gallery = gallery.status;
   metrics.listed = gallery.cards.length;
   report.errors.push(...gallery.issues);
@@ -232,6 +234,7 @@ export async function acquire(
   await client.embeds(snapshot, site, remaining, accept);
   for (const e of entries) if (!players.has(e.id)) accept(e.id, "Embedded player not inspected.");
   signal?.throwIfAborted();
+  const inspected = performance.now();
   const { sources, links } = await reconcile(site, local, entries, players, report, metrics);
   const { standalone, ...result } = await prepareRecordings(
     library,
@@ -244,6 +247,11 @@ export async function acquire(
   const summaryResult = {
     ...metrics,
     ...result,
+    elapsedMs: {
+      gallery: Math.round(walked - started),
+      embeds: Math.round(inspected - walked),
+      local: Math.round(performance.now() - inspected),
+    },
     status: report.status,
     unresolved: report.errors.length,
   };

@@ -88,6 +88,8 @@ test("manual pull resumes after interruption and refusal without scheduling a si
   const move = (from: string, action: string, to: string) => trace.push([from, action, to]);
   const first = run("first", 0, "pull", "all");
   assert.equal(first.memberships, 2);
+  assert.ok(first.elapsedMs.acquisition > 0);
+  assert.ok(first.results[0].media.elapsedMs.gallery >= 0);
   assert.equal(first.results[0].media.gallery, "absent");
   assert(
     first.results.every((row: { counts: { downloaded: number } }) => row.counts.downloaded === 1),
@@ -97,6 +99,7 @@ test("manual pull resumes after interruption and refusal without scheduling a si
   const status = run("repeat", 0, "status");
   assert.equal(status.status, "disconnected");
   assert.equal(status.manual.current, "AB1234");
+  run("interrupted", 1, "retry-filing");
   move(first.status, "interrupted", status.manual.status);
   const retry = run("refused", 1, "pull", "all");
   assert.equal(retry.results[1].media.status, "refused");
@@ -171,7 +174,22 @@ test("a manual handoff rejects apparent success with a mismatched site or a prev
     { mode: 0o700 },
   );
   save({ academicOS: { launcher, config: file } });
-  assert.equal(run("first", 0, "pull", "AB1234").filing.status, "complete");
+  const script = readFileSync(launcher);
+  writeFileSync(launcher, "#!/bin/sh\nexit 1\n");
+  const failed = run("first", 1, "pull", "AB1234");
+  assert.equal(failed.acquisition, "complete");
+  assert.equal(failed.filing.status, "failed");
+  writeFileSync(launcher, script);
+  const recovered = run("interrupted", 0, "retry-filing");
+  assert.equal(recovered.attemptId, failed.attemptId);
+  assert.equal(recovered.filing.status, "complete");
+  const saved = run("repeat", 0, "status").manual;
+  assert.equal(saved.status, "complete");
+  assert.deepEqual(saved.results, failed.results);
+  checkChart("manual-library", "filing", [
+    [failed.acquisition, "consumer unavailable", failed.filing.status],
+    [failed.filing.status, "retry saved attempt", recovered.filing.status],
+  ]);
   assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"), [
     "imports",
     "file",
@@ -181,6 +199,11 @@ test("a manual handoff rejects apparent success with a mismatched site or a prev
     "AB1234",
     "--json",
   ]);
+  const source = join(root, "collection", "one", "01 Week 1", "01 Slides.pdf");
+  const intact = readFileSync(source);
+  writeFileSync(source, "changed");
+  run("interrupted", 1, "retry-filing");
+  writeFileSync(source, intact);
   const stale = {
     ...receipt,
     imports: {
