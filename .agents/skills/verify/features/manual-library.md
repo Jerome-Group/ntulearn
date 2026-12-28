@@ -51,3 +51,9 @@ on that day. The opted-in site IDs, verified paths and source digests must
 match the revised manual result. A repeat must leave the filed copies intact.
 
 [Scope and controls](../../manual-library/SKILL.md)
+
+Check the [filing trace](../../manual-library/filing.mmd) against the CLI.
+With the consumer down, expect complete acquisition and failed filing.
+Restore the launcher, set the campus fixture to interrupt any pull and run
+`retry-filing`. Require the same attempt and source results, a matching
+consumer receipt and complete status. Damage the PDF and require refusal.

@@ -36,3 +36,9 @@ Reject a changed manifest or a same-length attachment edit.
 The suite substitutes the campus and media commands. Verify account access,
 the download controls, decoded audio and video, and the final weekly link in
 an authorized manual run. A successful online play alone earns no local pair.
+
+Check the [filing trace](filing.mmd) against the CLI.
+With the consumer down, expect complete acquisition and failed filing.
+Restore the launcher, set the campus fixture to interrupt any pull and run
+`retry-filing`. Require the same attempt and source results, a matching
+consumer receipt and complete status. Damage the PDF and require refusal.

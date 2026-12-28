@@ -4,10 +4,11 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { type Config, loadConfig, missing, Problem, ready, select } from "./config.ts";
-import { readReceipt } from "./evidence.ts";
+import { common, readReceipt } from "./evidence.ts";
+import { verify } from "./verify.ts";
 import { libraryIndex } from "./media/index.ts";
 import { openClient } from "./ntulearn/client.ts";
-import { locked, runImport, withProfile } from "./run.ts";
+import { locked, progress, runImport, withProfile } from "./run.ts";
 import { inside, publish, readBounded, sha256, writeAtomic } from "./sync/files.ts";
 import { reason } from "./sync/import.ts";
 
@@ -157,7 +158,7 @@ export function filingEvidence(input: unknown, code: number, expected: FilingSit
   return code === 0 ? "complete" : "gaps";
 }
 
-async function file(config: Config, key: string, attemptId: string | null) {
+async function file(config: Config, key: string, attemptId: string | null, invalid?: Set<string>) {
   const command = config.academicOS;
   if (!command) return { status: "standalone" };
   const mapped = select(config, key).filter((s) => s.module);
@@ -165,6 +166,10 @@ async function file(config: Config, key: string, attemptId: string | null) {
   const current: FilingSite[] = [],
     skipped = [];
   for (const site of mapped) {
+    if (invalid?.has(site.key)) {
+      skipped.push(site.key);
+      continue;
+    }
     const receipt = await ready(config, site)
       .then((available) => (available ? readReceipt(site, new Date().toISOString()) : null))
       .catch(() => null);
@@ -217,7 +222,7 @@ async function invokeFiling(
     });
     if (code !== 0 && code !== 2)
       throw new Problem(
-        "Academic OS filing failed. Check the installed launcher and rerun the same pull.",
+        "Academic OS filing failed. Check the installed launcher and run ntulearn retry-filing.",
       );
     const data = await readBounded(temp, 32 * 1024 * 1024);
     if (!data) throw new Problem("Academic OS returned no filing report.");
@@ -230,6 +235,57 @@ async function invokeFiling(
   }
 }
 
+function importOutcome(
+  acquisition: string,
+  discoveryIssues: unknown[],
+  indexed: boolean,
+  filing: string,
+) {
+  const ok =
+    acquisition === "complete" &&
+    !discoveryIssues.length &&
+    indexed &&
+    ["standalone", "complete", "private"].includes(filing);
+  return { ok, status: !ok && acquisition === "complete" ? "partial" : acquisition };
+}
+
+export async function retryFiling(config: Config) {
+  if (!config.libraryRoot || !config.academicOS)
+    throw new Problem("Configure Academic OS before a manual pull.");
+  return locked(config.libraryRoot, async () => {
+    const last = await progress(config);
+    if (
+      !last?.filing ||
+      !last.finishedAt ||
+      !Array.isArray(last.results) ||
+      !Array.isArray(last.discoveryIssues) ||
+      typeof last.key !== "string" ||
+      !common.attemptId.safeParse(last.attemptId).success ||
+      !["complete", "partial", "failed"].includes(last.acquisition)
+    )
+      throw new Problem("No finished manual pull with the current configuration. Repeat the pull.");
+    const audit = await verify(config, last.key, last);
+    const invalid = new Set(
+      audit.sites.filter((site) => site.status === "invalid").map((site) => site.key),
+    );
+    if (last.acquisition === "complete" && !audit.ok)
+      throw new Problem("Check ntulearn verify and restore damaged files before filing.");
+    const filing = await file(config, last.key, last.attemptId, invalid).catch(filingFailure);
+    const { ok, status } = importOutcome(
+      last.acquisition,
+      last.discoveryIssues,
+      !!last.index?.path,
+      filing.status,
+    );
+    const report = { ...last, filing, ok, status, retriedAt: new Date().toISOString() };
+    await writeAtomic(
+      await inside(config.directory, "Manual import.json"),
+      JSON.stringify(report) + "\n",
+    );
+    return { ok, status, attemptId: last.attemptId, acquisition: last.acquisition, filing };
+  });
+}
+
 export async function pull(initial: Config, key = "all") {
   if (!initial.libraryRoot)
     throw new Problem("Configure the private library and pin the existing sites first.");
@@ -239,11 +295,14 @@ export async function pull(initial: Config, key = "all") {
     const config = discovery.config;
     select(config, key);
     await mkdir(config.directory, { recursive: true, mode: 0o700 });
+    const started = performance.now();
     const result = await runImport(config, false, key, true);
+    const acquired = performance.now();
     const filing =
       result.status === "skipped"
         ? { status: "skipped" }
         : await file(config, key, result.attemptId).catch(filingFailure);
+    const filed = performance.now();
     const index =
       result.status === "skipped"
         ? null
@@ -255,15 +314,15 @@ export async function pull(initial: Config, key = "all") {
                   ? reason(error)
                   : "Check access to the private recordings index.",
             }));
-    const ok =
-      (!index || "path" in index) &&
-      result.ok &&
-      !discovery.issues.length &&
-      ["standalone", "complete", "private"].includes(filing.status);
     const report = {
       ...result,
-      ok,
-      status: !ok && result.status === "complete" ? "partial" : result.status,
+      acquisition: result.status,
+      elapsedMs: {
+        acquisition: Math.round(acquired - started),
+        filing: Math.round(filed - acquired),
+        index: Math.round(performance.now() - filed),
+      },
+      ...importOutcome(result.status, discovery.issues, !!index && "path" in index, filing.status),
       memberships: discovery.count,
       discoveryIssues: discovery.issues,
       filing,

@@ -11,7 +11,7 @@ import {
   readSnapshot,
   STATUS,
 } from "./evidence.ts";
-import { inside, readBounded } from "./sync/files.ts";
+import { inside, readBounded, sha256 } from "./sync/files.ts";
 import { HISTORY, history, priorManifest } from "./sync/history.ts";
 import { reason } from "./sync/import.ts";
 
@@ -41,13 +41,27 @@ async function archive(site: Site) {
   return { verified: seen.size, ambiguous: ambiguous.size };
 }
 
-export async function verify(config: Config, key?: string) {
+type Attempt = {
+  attemptId: string;
+  results: { key: string; status: string; mediaDigest?: string }[];
+};
+
+export async function verify(config: Config, key?: string, expected?: Attempt) {
   const sites = [];
   for (const site of select(config, key)) {
     try {
       if (!(await ready(config, site)))
         throw new Problem("Destination unavailable. Check the mount.");
       const r = await readSnapshot(site, new Date().toISOString(), true);
+      const saved = expected?.results.find((row) => row.key === site.key);
+      if (
+        expected &&
+        (!saved ||
+          !("attemptId" in r) ||
+          r.attemptId !== expected.attemptId ||
+          r.status !== saved.status)
+      )
+        throw new Problem("The site receipt no longer matches this manual pull.");
       if (r.status === "legacy") {
         const audit = await archive(site);
         const after = await readBounded(join(site.destination, STATUS), 16384);
@@ -64,6 +78,8 @@ export async function verify(config: Config, key?: string) {
             ? await archive(site)
             : null;
         const report = config.libraryRoot ? await readReport(site) : null;
+        if (expected && (!report || saved?.mediaDigest !== sha256(JSON.stringify(report))))
+          throw new Problem("The recording report no longer matches this manual pull.");
         const media = report
           ? {
               status: report.status,

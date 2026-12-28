@@ -14,9 +14,18 @@ runs the whole workflow. It never enables a scheduled course.
 | --- | --- |
 | `ntulearn pull all` | Discover sites, check every saved site including archived ones, collect materials and media, then file mapped sites if Academic OS is configured. |
 | `ntulearn pull AB1234` | Run the same import for one saved site. Use its exact key for a separate tutorial. |
+| `ntulearn retry-filing` | Check the latest finished manual pull and retry Academic OS filing from disk without opening Chrome or running speech or vision. |
 | `ntulearn status` | See the scheduled roster and the latest manual attempt, current site, transfers, gaps and filing result. |
 | `ntulearn health` | Check private profile permissions and mounted folders without opening Chrome. |
 | `ntulearn verify all` | Check receipts, file hashes, source history and local video and transcript links offline. |
+
+If Academic OS was unavailable, restore the configured launcher and run
+`ntulearn retry-filing`. Check `acquisition` and `filing.status` separately.
+Source gaps still count after filing succeeds. An interrupted pull, older
+report without an acquisition result or changed configuration needs a new pull.
+The original `elapsedMs` values cover acquisition after discovery, filing and
+indexing. Each inspected site's media times include gallery downloads in
+`gallery`, embedded players in `embeds` and lesson preparation in `local`.
 
 Repeat the same pull after an interruption or correction. A stopped batch
 retries a site if its materials or media were incomplete. It skips a completed
