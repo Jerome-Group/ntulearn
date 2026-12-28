@@ -158,7 +158,7 @@ export function filingEvidence(input: unknown, code: number, expected: FilingSit
   return code === 0 ? "complete" : "gaps";
 }
 
-async function file(config: Config, key: string, attemptId: string | null) {
+async function file(config: Config, key: string, attemptId: string | null, invalid?: Set<string>) {
   const command = config.academicOS;
   if (!command) return { status: "standalone" };
   const mapped = select(config, key).filter((s) => s.module);
@@ -166,6 +166,10 @@ async function file(config: Config, key: string, attemptId: string | null) {
   const current: FilingSite[] = [],
     skipped = [];
   for (const site of mapped) {
+    if (invalid?.has(site.key)) {
+      skipped.push(site.key);
+      continue;
+    }
     const receipt = await ready(config, site)
       .then((available) => (available ? readReceipt(site, new Date().toISOString()) : null))
       .catch(() => null);
@@ -253,15 +257,20 @@ export async function retryFiling(config: Config) {
     if (
       !last?.filing ||
       !last.finishedAt ||
+      !Array.isArray(last.results) ||
+      !Array.isArray(last.discoveryIssues) ||
       typeof last.key !== "string" ||
       !common.attemptId.safeParse(last.attemptId).success ||
       !["complete", "partial", "failed"].includes(last.acquisition)
     )
       throw new Problem("No finished manual pull with the current configuration. Repeat the pull.");
-    const audit = await verify(config, last.key);
-    if (audit.sites.some((site) => site.status === "invalid"))
+    const audit = await verify(config, last.key, last);
+    const invalid = new Set(
+      audit.sites.filter((site) => site.status === "invalid").map((site) => site.key),
+    );
+    if (last.acquisition === "complete" && !audit.ok)
       throw new Problem("Check ntulearn verify and restore damaged files before filing.");
-    const filing = await file(config, last.key, last.attemptId).catch(filingFailure);
+    const filing = await file(config, last.key, last.attemptId, invalid).catch(filingFailure);
     const { ok, status } = importOutcome(
       last.acquisition,
       last.discoveryIssues,

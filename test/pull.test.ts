@@ -477,6 +477,17 @@ test("an incomplete batch files only sites with a current receipt", async (t) =>
     { mode: 0o700 },
   );
   const stale = entries[0]!.destination;
+  save({
+    academicOS: { launcher, config: file },
+    courses: [{ ...entries[0], module: undefined }, entries[1]],
+  });
+  run("repeat", 0, "pull", "all");
+  for (const name of ["recordings.json", "Sync status.json"]) {
+    renameSync(join(stale, name), join(stale, "hidden"));
+    run("interrupted", 1, "retry-filing");
+    renameSync(join(stale, "hidden"), join(stale, name));
+  }
+  writeFileSync(join(root, "requests-file"), "");
   renameSync(join(stale, ".ntulearn-site"), join(stale, "preserved"));
   save({ academicOS: { launcher, config: file } });
   const result = run("repeat", 1, "pull", "all");
@@ -494,6 +505,9 @@ test("an incomplete batch files only sites with a current receipt", async (t) =>
     "AB1234-TUT",
     "--json",
   ]);
+  const retry = run("interrupted", 1, "retry-filing");
+  assert.deepEqual(retry.filing.skipped, ["AB1234"]);
+  assert.equal(retry.filing.sites[0].status, "complete");
 });
 
 test("the old source-only command cannot bypass manual filing in a private library", (t) => {
