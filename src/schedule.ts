@@ -10,8 +10,8 @@ const row = z.strictObject({
   status: z.enum(["excluded", "pending", "complete", "partial", "failed", "refused"]),
 });
 type Row = z.infer<typeof row>;
-export function outcome(sites: Row[]) {
-  const expected = sites.filter((s) => s.status !== "excluded");
+export function outcome(sites: { status: Row["status"] | "disabled" }[]) {
+  const expected = sites.filter((s) => s.status !== "excluded" && s.status !== "disabled");
   const complete = expected.filter((s) => s.status === "complete").length;
   if (!complete) return "failed";
   return complete === expected.length ? "complete" : "partial";
@@ -160,8 +160,32 @@ export async function status(config: Config, now = new Date()) {
     })
     .safeParse(raw).success;
   const run = legacy ? inventory(config) : scheduleSchema.parse(raw);
+  const details = new Map<string, string>();
+  if (run.finishedAt && run.attemptId) {
+    const bytes = await readBounded(
+      join(config.directory, "logs", run.attemptId + ".json"),
+      8 * 1024 * 1024,
+    );
+    if (bytes) {
+      const log = z
+        .object({
+          run: scheduleSchema,
+          results: z.array(
+            z.object({
+              key: z.string(),
+              access: z.enum(["open", "empty", "locked", "refused", "login", "error"]).optional(),
+            }),
+          ),
+        })
+        .parse(JSON.parse(bytes.toString("utf8")));
+      if (JSON.stringify(log.run) !== JSON.stringify(run))
+        throw new Problem("Schedule and attempt log disagree.");
+      for (const row of log.results) if (row.access) details.set(row.key, row.access);
+    }
+  }
   const sites = [];
-  for (const site of config.courses) sites.push(await observe(site, run, now.toISOString()));
+  for (const site of config.courses)
+    sites.push({ ...(await observe(site, run, now.toISOString())), access: details.get(site.key) });
   const last = await readBounded(path, 1024 * 1024);
   if (first ? !last?.equals(first) : last !== null)
     throw new Problem("Watchdog changed while reading. Check again.");

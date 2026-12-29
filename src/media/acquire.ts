@@ -1,13 +1,14 @@
 import { join } from "node:path";
-import { Problem, type Site, type VisualReader } from "../config.ts";
+import type { MeteredReader } from "./budget.ts";
+import { Problem, type Site } from "../config.ts";
 import type { CourseSnapshot, openClient } from "../ntulearn/client.ts";
 import { SessionRequired } from "../ntulearn/session.ts";
-import { readSnapshot } from "../evidence.ts";
+import { type Entry, readSnapshot } from "../evidence.ts";
 import { inside, inspectFile } from "../sync/files.ts";
-import { courseMedia, type Embed, retainedCandidates } from "./embeds.ts";
+import { courseMedia, mediaIn, type Embed, retainedCandidates } from "./embeds.ts";
 import {
   allPairs,
-  localVideos,
+  inventoryVideos,
   mediaDirectory,
   prepareRecordings,
   readReport,
@@ -71,7 +72,7 @@ export async function retained(
 ) {
   if (!player.played || !player.duration) return;
   const expected = new Set(retainedCandidates(entry.page));
-  const candidates = local.filter((v) => expected.has(v.path));
+  const candidates = local.filter((v) => !v.retired && expected.has(v.path));
   const matches = [];
   for (const file of candidates) {
     try {
@@ -183,27 +184,32 @@ async function reconcile(
   return { sources: selected.values(), links };
 }
 
+async function manualMedia(site: Site, attempt: string) {
+  const receipt = await readSnapshot(site, new Date().toISOString(), false);
+  if (!("manifestSha256" in receipt) || !receipt.manifestSha256 || receipt.attemptId !== attempt)
+    throw new Problem("Refresh source evidence before inspecting recordings.");
+  return courseMedia(site, receipt.manifestSha256);
+}
+
 export async function acquire(
   library: string,
   site: Site,
   client: Sources,
   snapshot: CourseSnapshot,
-  attempt: string,
+  attempt: string | { entries: Entry[]; issues: string[] },
   signal?: AbortSignal,
-  reader?: VisualReader | "scheduled",
+  reader?: MeteredReader,
 ) {
-  const receipt = await readSnapshot(site, new Date().toISOString(), false);
-  if (
-    snapshot.course.id !== site.courseId ||
-    !("manifestSha256" in receipt) ||
-    !receipt.manifestSha256 ||
-    receipt.attemptId !== attempt
-  )
-    throw new Problem("Refresh source evidence before inspecting recordings.");
+  if (snapshot.course.id !== site.courseId)
+    throw new Problem("Check the recording source identity.");
+  const media =
+    typeof attempt === "string"
+      ? await manualMedia(site, attempt)
+      : await mediaIn(site, attempt.entries);
+  if (typeof attempt !== "string") media.issues.push(...attempt.issues);
   const metrics = summary(site);
-  const local = [];
-  for await (const source of localVideos(site.destination)) local.push(source);
-  const { entries, references, issues } = await courseMedia(site, receipt.manifestSha256);
+  const local = await inventoryVideos(site, media.files);
+  const { entries, references, issues } = media;
   const report: Report = {
     siteId: site.siteId,
     status: "complete",
@@ -243,6 +249,7 @@ export async function acquire(
     report,
     () => signal?.throwIfAborted(),
     reader,
+    typeof attempt !== "string",
   );
   const summaryResult = {
     ...metrics,

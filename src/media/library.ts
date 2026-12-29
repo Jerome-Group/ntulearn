@@ -1,14 +1,23 @@
 import { z } from "zod";
 import { mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { Problem, type Site, type VisualReader } from "../config.ts";
+import type { MeteredReader } from "./budget.ts";
+import { Problem, type Site } from "../config.ts";
 import { inside, inspectFile, publish, readBounded, sha256, writeAtomic } from "../sync/files.ts";
-import { digest } from "../evidence.ts";
-import { HISTORY } from "../sync/history.ts";
+import { type Entry, digest } from "../evidence.ts";
+import { HISTORY, history } from "../sync/history.ts";
 import { frozen, createLesson } from "./visual.ts";
 import { lessonFields } from "./lesson.ts";
 import { session, teaching } from "./session.ts";
-import { decode, probe, providerText, timedWords, transcribe } from "./speech.ts";
+import {
+  type Dispute,
+  compareSpeech,
+  decode,
+  probe,
+  providerText,
+  timedWords,
+  transcribe,
+} from "./speech.ts";
 import { parseCaptions, render } from "./text.ts";
 
 export const mediaDirectory = "Recordings";
@@ -36,6 +45,7 @@ export type Video = {
   recordedAt?: string;
   captions?: string;
   timings?: string;
+  retired?: boolean;
 };
 const reportSchema = z.object({
   siteId: digest,
@@ -84,6 +94,31 @@ export async function* localVideos(root: string, dir = ""): AsyncGenerator<Video
   }
 }
 
+export async function inventoryVideos(site: Site, entries: Entry[]) {
+  const current = new Map(
+    entries
+      .filter((e) => e.kind === "attachment" && videoSuffix.test(e.relativePath))
+      .map((e) => [e.relativePath, e]),
+  );
+  const retired = new Set<string>();
+  for (const entry of current.values()) {
+    for (const prior of await history(site.destination, entry.sourceIdentity)) {
+      if (prior.sha256 !== entry.sha256) retired.add(prior.relativePath);
+    }
+  }
+  const sources: Video[] = [];
+  for await (const source of localVideos(site.destination)) {
+    const entry = current.get(source.path);
+    if (entry) {
+      const suffix =
+        " [source " + entry.sourceIdentity + " revision " + entry.sha256.slice(0, 24) + "]";
+      if (source.title.endsWith(suffix)) source.title = source.title.slice(0, -suffix.length);
+    } else if (retired.has(source.path)) source.retired = true;
+    sources.push(source);
+  }
+  return sources;
+}
+
 export async function saveText(root: string, text: string) {
   const digest = sha256(text);
   const path = await inside(root, digest + ".txt");
@@ -91,7 +126,7 @@ export async function saveText(root: string, text: string) {
   return { textPath: path, textSha256: digest };
 }
 
-async function captionsAt(root: string, source: Video, duration: number) {
+async function captionsAt(root: string, source: Video, duration: number, disputes: Dispute[]) {
   const stem = source.path.slice(0, -extname(source.path).length);
   const candidates = source.captions
     ? [source.captions]
@@ -108,7 +143,7 @@ async function captionsAt(root: string, source: Video, duration: number) {
         const data = await readBounded(await inside(root, source.timings), 32 * 1024 * 1024);
         if (data) {
           const input = JSON.parse(data.toString("utf8"));
-          const result = timedWords(raw, input, duration);
+          const result = timedWords(raw, input, duration, disputes);
           if (result.issues.some((issue) => issue.includes("exceed"))) {
             const subset = input.filter((item: { s: number }) => item.s < duration * 1000);
             const shorter = timedWords(
@@ -143,7 +178,7 @@ async function record(
   path: string,
   digest: string,
   previous?: Recording,
-  reader?: VisualReader | "scheduled",
+  reader?: MeteredReader,
 ) {
   const folder = await inside(site.destination, join(mediaDirectory, digest));
   await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -181,12 +216,13 @@ async function record(
     );
   if (fixed) return { ...identity, notes: evidence.notes + " Visual transcript.", ...fixed };
   const eligible = teaching(site, source.title, source.context, evidence.purpose);
-  if (site.visualLessons === false || (reader && (!eligible || reader === "scheduled"))) {
+  if (site.visualLessons === false || (reader && !eligible)) {
     if (previous) return { ...previous, videoPath: path, title: source.title };
     if (!eligible) return null;
     throw new Problem("Run a manual pull for this new teaching recording.");
   }
-  let text = await captionsAt(site.destination, source, duration);
+  const disputes: Dispute[] = [];
+  let text = await captionsAt(site.destination, source, duration, disputes);
   let method = "Provider captions.";
   const reviewed = await readBounded(await inside(folder, "Reviewed.txt"), 16 * 1024 * 1024);
   if (reviewed) {
@@ -208,13 +244,13 @@ async function record(
     text = copy.toString("utf8");
     method = "Retained transcript.";
   }
-  if (text) {
+  if (text && !(reader && eligible)) {
     const checked = join(folder, "decoded");
     if ((await readBounded(checked, 100))?.toString() !== digest) {
       await decode(path);
       await publish(checked, digest);
     }
-  } else {
+  } else if (!text) {
     const result = await transcribe(library, folder, path, duration);
     if (result.issues.length) {
       if (result.text)
@@ -229,6 +265,8 @@ async function record(
     throw new Problem("Recording changed during transcription.");
 
   if (reader && eligible) {
+    const sound =
+      reviewed || !disputes.length ? [] : await compareSpeech(library, folder, path, disputes);
     const lesson = await createLesson(
       folder,
       path,
@@ -237,6 +275,7 @@ async function record(
       resolved?.screen,
       text,
       reader,
+      sound,
     );
     return {
       ...identity,
@@ -265,7 +304,8 @@ export async function prepareRecordings(
   sources: AsyncIterable<Video> | Iterable<Video>,
   report: Report,
   progress?: (n: number, problem?: string) => void,
-  reader?: VisualReader | "scheduled",
+  reader?: MeteredReader,
+  weekly = false,
 ) {
   const previous = await readReport(site);
   const earlier = previous ? allPairs(previous) : [];
@@ -273,19 +313,35 @@ export async function prepareRecordings(
   if (site.visualLessons === false) for (const r of earlier) held.add(r.videoSha256);
   const seen = new Set<string>();
   const standalone = new Map<string, Video>();
+  const failed = new Set<string>();
   let duplicates = 0,
     attempts = 0;
   for await (const source of sources) {
     attempts++;
+    let digest: string | undefined;
     try {
       const path = await inside(site.destination, source.path);
-      const digest = (await inspectFile(path))?.sha256;
+      digest = (await inspectFile(path))?.sha256;
       if (!digest) throw new Problem("Missing recording file.");
-      if (seen.has(digest)) {
+      if (seen.has(digest) || failed.has(digest)) {
         duplicates++;
         continue;
       }
       const prior = earlier.find((r) => r.videoSha256 === digest);
+      const override = site.recordings?.[digest];
+      if (
+        source.retired ||
+        (weekly &&
+          (override?.nonTeaching ||
+            !teaching(site, source.title, source.context, override?.purpose ?? null)))
+      ) {
+        if (prior) {
+          held.add(digest);
+          report.recordings.push(prior);
+          seen.add(digest);
+        } else standalone.set(digest, source);
+        continue;
+      }
       const item = await record(library, site, source, path, digest, prior, reader);
       if (!item) {
         if (!standalone.has(digest)) standalone.set(digest, source);
@@ -293,7 +349,7 @@ export async function prepareRecordings(
       }
       if (report.recordings.some((x) => x.id === item.id))
         throw new Problem("Ambiguous recording identity. Check edition and course.");
-      if (reader && reader !== "scheduled") {
+      if (reader) {
         if (teaching(site, item.title, source.context, item.purpose)) held.delete(digest);
         else held.add(digest);
       }
@@ -301,6 +357,7 @@ export async function prepareRecordings(
       seen.add(digest);
       progress?.(attempts);
     } catch (error) {
+      if (digest) failed.add(digest);
       const issue =
         error instanceof Problem
           ? error.message

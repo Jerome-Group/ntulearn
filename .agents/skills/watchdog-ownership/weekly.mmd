@@ -1,0 +1,8 @@
+stateDiagram-v2
+  idle --> running: stop after body
+  running --> interrupted: writer gone
+  interrupted --> complete: reuse accepted batch
+  complete --> complete: same slot
+  complete --> complete: newer day and manual import
+  complete --> failed: course relocked
+  failed --> complete: course reopened

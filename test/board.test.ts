@@ -154,3 +154,17 @@ test("use the settled diagram before a final fade", () => {
   assert.equal(figureTime(61.5, 85), 61.5);
   assert.equal(figureTime(0.5, 0.6), 0.5);
 });
+
+test("caption checks never change speech or silently attach ungrounded suggestions", () => {
+  const text = "[00:00:01] The order function vanishes.\n\n[00:00:05] The lecturer stops.";
+  const steps = [{ at: 4, heading: "Symmetry", body: "The integrand is odd." }];
+  const checks = [
+    { heard: "order function", reading: "The slide says odd function." },
+    { heard: "missing term", reading: "Unrelated claim." },
+  ];
+  const md = composeLesson(text, steps, [], checks);
+  assert.match(md, /> The order function vanishes\.\n\n\*\*Caption check/);
+  assert.match(md, /slide says odd function/);
+  assert.doesNotMatch(md, /Unrelated claim/);
+  assert.equal(md.split("\n").filter((line) => line.startsWith(">")).length, 2);
+});

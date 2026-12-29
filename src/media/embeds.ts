@@ -4,7 +4,7 @@ import { htmlToMarkdown, withoutEmbedNoteSuffix } from "../sync/markdown.ts";
 import type { CourseSnapshot } from "../ntulearn/client.ts";
 import { basename, extname } from "node:path";
 import type { Site } from "../config.ts";
-import { checkBytes, MANIFEST, manifestSchema, MAX_MANIFEST } from "../evidence.ts";
+import { type Entry, checkBytes, MANIFEST, manifestSchema, MAX_MANIFEST } from "../evidence.ts";
 import { inside, readBounded, sha256 } from "../sync/files.ts";
 import { isPlayerHost, mediaUrl } from "./gallery.ts";
 import { Problem } from "../config.ts";
@@ -129,10 +129,13 @@ export async function courseMedia(site: Site, manifestSha256: string) {
     throw new Problem("No matching course manifest for checking embedded recordings.");
   const manifest = manifestSchema.parse(JSON.parse(bytes.toString("utf8")));
   if (manifest.siteId !== site.siteId) throw new Problem("Review the media manifest site.");
+  return mediaIn(site, manifest.entries);
+}
+export async function mediaIn(site: Site, files: Entry[]) {
   const entries = new Map<string, Embed>(),
     references = new Set<string>();
   const issues: string[] = [];
-  for (const item of manifest.entries) {
+  for (const item of files) {
     const attachment = item.kind === "attachment";
     const extension = extname(item.relativePath);
     if (attachment && !/^\.(?:html?|xhtml)$/i.test(extension)) continue;
@@ -180,5 +183,5 @@ export async function courseMedia(site: Site, manifestSha256: string) {
     ))
       references.add(match[1]!);
   }
-  return { entries: [...entries.values()], references: references.size, issues };
+  return { entries: [...entries.values()], references: references.size, issues, files };
 }

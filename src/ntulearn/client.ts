@@ -79,6 +79,8 @@ export class CourseRefused extends Error {
   }
 }
 
+export class CourseLocked extends CourseRefused {}
+
 export async function openClient(profilePath: string) {
   const { context, token } = await openSignedInContext(profilePath);
   const request = context.request;

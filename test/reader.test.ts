@@ -83,14 +83,18 @@ process.exitCode = ${exitCode};
       { mode: 0o700 },
     );
   }
-  const read = () => readScreens(executable, directory, "synthetic-model", images, input, schema);
+  const observed: unknown[] = [];
+  const read = () =>
+    readScreens(executable, directory, "synthetic-model", images, input, schema, "low", (u) =>
+      observed.push(u),
+    );
   const clean = async () =>
     assert.deepEqual((await readdir(directory)).sort(), [...before, "synthetic reader"].sort());
 
   await fake(events);
   const result = await read();
   assert.deepEqual(result.value, value);
-  assert.deepEqual(result.usage, { input_tokens: 17, output_tokens: 8 });
+  assert.deepEqual(result.usage, usage);
   assert(result.elapsedMs >= 0);
   await clean();
 
@@ -126,12 +130,15 @@ process.exitCode = ${exitCode};
     );
     await clean();
   }
+  const count = observed.length;
   await fake(events, 2);
   await assert.rejects(
     read,
     (error) => error instanceof Problem && !error.message.includes("Private diagnostic"),
   );
   await clean();
+  assert.equal(observed.length, count + 1);
+  assert.deepEqual(observed.at(-1), usage);
   await fake(events, 0, true);
   await assert.rejects(
     read,

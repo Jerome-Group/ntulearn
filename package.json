@@ -19,6 +19,7 @@
     "pull": "node src/cli.ts pull",
     "sync": "node src/cli.ts sync",
     "watchdog": "node src/cli.ts watchdog",
+    "weekly": "node src/cli.ts weekly",
     "status": "node src/cli.ts status",
     "verify": "node src/cli.ts verify",
     "typecheck": "tsc --noEmit",

@@ -103,7 +103,9 @@ function resolveWeek(
     ...title.matchAll(weekLabel),
     ...context
       .split(/[\\/›>]/)
-      .flatMap((segment) => [...segment.trim().matchAll(/^week\s+(\d+)$/gi)]),
+      .flatMap((segment) => [
+        ...segment.trim().matchAll(/^(?:\d+ )?(?:teaching )?week\s+(\d+)$/gi),
+      ]),
   ];
   const explicitWeeks = new Set(matchingWeeks.map((match) => Number(match[1])));
   if (

@@ -6,15 +6,17 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { type Config, Problem, ready, select, type Site } from "./config.ts";
 import { common, emptyCounts, readSnapshot } from "./evidence.ts";
+import { scheduled as scheduledJob, publishOverview } from "./jobs.ts";
+import { meteredReader } from "./media/budget.ts";
 import { acquire, type MediaResult, unavailable } from "./media/acquire.ts";
 import { readReport } from "./media/library.ts";
-import { libraryIndex, verifyPublished } from "./media/index.ts";
-import { type CourseSnapshot, openClient } from "./ntulearn/client.ts";
+import { verifyPublished } from "./media/index.ts";
+import { CourseLocked, type CourseSnapshot, openClient } from "./ntulearn/client.ts";
 import { LaunchFailure, SessionRequired } from "./ntulearn/session.ts";
 import { inventory, outcome, type Schedule, setSchedule } from "./schedule.ts";
 import { sha256, writeAtomic, readBounded } from "./sync/files.ts";
 import { priorManifest } from "./sync/history.ts";
-import { importSite, reason, type SiteResult } from "./sync/import.ts";
+import { failedAccess, importSite, reason, type SiteResult } from "./sync/import.ts";
 
 export class Busy extends Problem {
   constructor() {
@@ -48,7 +50,7 @@ export async function withProfile<T>(config: Config, run: () => Promise<T>) {
   return locked(config.profilePath, run);
 }
 
-async function openForRun(config: Config, signal?: AbortSignal) {
+export async function openForRun(config: Config, signal?: AbortSignal) {
   try {
     return await openClient(config.profilePath);
   } catch (error) {
@@ -58,9 +60,27 @@ async function openForRun(config: Config, signal?: AbortSignal) {
   }
 }
 
+export async function scheduledCourses(client: Awaited<ReturnType<typeof openClient>>) {
+  const closed = new Set<string>();
+  try {
+    for (const row of (await client.listMemberships()).courses) {
+      if (row.available === false || /^(no|false)$/i.test(String(row.available)))
+        closed.add(row.id);
+    }
+  } catch (error) {
+    if (error instanceof SessionRequired) throw error;
+  }
+  return async (id: string) => {
+    if (closed.has(id)) throw new CourseLocked();
+    return client.readCourse(id);
+  };
+}
+
 function failure(key: string, error: unknown): SiteResult {
   return {
     key,
+    access: failedAccess(error),
+    ...(error instanceof SessionRequired && { needsLogin: true }),
     status: "failed",
     counts: emptyCounts(),
     unread: [],
@@ -157,6 +177,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
     status: "running",
   };
   const results: Outcome[] = [];
+  const reader = media ? meteredReader(config, "manual", attemptId) : undefined;
   const save = async (current: string | null) => {
     if (!scheduled && media)
       await writeAtomic(
@@ -180,6 +201,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
     if (!selected.length) throw new Problem("No saved sites. Run a manual inventory first.");
     await withProfile(config, async () => {
       let client: Awaited<ReturnType<typeof openClient>> | undefined;
+      let readCourse: Awaited<ReturnType<typeof scheduledCourses>> | undefined;
       let closing: Promise<void> | undefined;
       const close = () => (closing ??= client?.close());
       const interrupt = () => void close()?.catch(() => {});
@@ -204,7 +226,10 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
               client ??= await openForRun(config, signal);
               signal?.throwIfAborted();
               const campus = client;
-              if (!media || !config.libraryRoot) return importSite(site, attemptId, campus, signal);
+              if (!scheduled && !media) return importSite(site, attemptId, campus, signal);
+              const read = (readCourse ??= scheduled
+                ? await scheduledCourses(campus)
+                : campus.readCourse);
               let snapshot: CourseSnapshot | undefined;
               const transfers = { files: 0, bytes: 0 };
               const source: Outcome = await importSite(
@@ -212,7 +237,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                 attemptId,
                 {
                   ...campus,
-                  readCourse: async (id) => (snapshot = await campus.readCourse(id)),
+                  readCourse: async (id) => (snapshot = await read(id)),
                   download: async (attachment) => {
                     const bytes = await campus.download(attachment);
                     transfers.files++;
@@ -221,9 +246,10 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                   },
                 },
                 signal,
+                scheduled && !!config.libraryRoot,
               );
               source.transfers = transfers;
-              signal?.throwIfAborted();
+              if (scheduled || !config.libraryRoot) return source;
               try {
                 if (snapshot && source.verification === "passed" && !source.needsLogin) {
                   source.media = await acquire(
@@ -233,7 +259,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                     snapshot,
                     attemptId,
                     signal,
-                    scheduled ? "scheduled" : config.visualReader,
+                    reader,
                   );
                   source.mediaDigest = sha256(JSON.stringify(await readReport(site)));
                 } else
@@ -250,7 +276,8 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
               return source;
             });
           } catch (error) {
-            if (!client && !(error instanceof Problem)) throw error;
+            if (!client && !(error instanceof Problem || error instanceof SessionRequired))
+              throw error;
             result = failure(site.key, error);
           }
           results.push(result);
@@ -267,10 +294,6 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
       }
     });
     signal?.throwIfAborted();
-    if (scheduled && config.libraryRoot) {
-      await libraryIndex(config);
-      signal?.throwIfAborted();
-    }
     run.status = outcome(
       run.sites.filter((r) => selected.some((site) => site.siteId === r.siteId)),
     );
@@ -280,7 +303,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
       run.status === "complete" &&
       results.some((r) => r.mediaIssue || (r.media && r.media.status !== "complete"))
     )
-      run.status = scheduled ? "failed" : "partial";
+      run.status = "partial";
   } catch (error) {
     issue = reason(signal?.reason ?? error);
     run.status = error instanceof Busy ? "skipped" : "failed";
@@ -295,11 +318,18 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
       JSON.stringify({ run, results, issue }) + "\n",
     );
     await setSchedule(config, run);
+    await publishOverview(config, "daily", run, results);
   }
   return { ok: run.status === "complete", attemptId, status: run.status, results, issue };
 }
 
-export async function runImport(config: Config, scheduled: boolean, key = "all", media = false) {
+export async function runImport(
+  config: Config,
+  scheduled: boolean,
+  key = "all",
+  media = false,
+  dueOnly = false,
+) {
   if (!scheduled) return execute(config, key, undefined, media);
   if (!config.courses.some((site) => site.enabled))
     return { ok: true, status: "disconnected", results: [], attemptId: null };
@@ -314,7 +344,8 @@ export async function runImport(config: Config, scheduled: boolean, key = "all",
       config.watchdogTimeoutMs,
     );
     try {
-      const start = () => execute(config, "all", controller.signal, !!config.libraryRoot);
+      const start = () =>
+        scheduledJob(config, "daily", dueOnly, () => execute(config, "all", controller.signal));
       return await (config.libraryRoot ? locked(config.libraryRoot, start) : start());
     } finally {
       clearTimeout(deadline);

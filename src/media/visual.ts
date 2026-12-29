@@ -1,10 +1,19 @@
+import type { MeteredReader } from "./budget.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { Problem, type VisualReader } from "../config.ts";
+import { Problem } from "../config.ts";
 import { digest } from "../evidence.ts";
 import { inside, inspectFile, publish, readBounded, sha256 } from "../sync/files.ts";
-import { captionWindow, partition, readBoard, validateBoard } from "./board.ts";
+import {
+  captionWindow,
+  partition,
+  readBoard,
+  validateBoard,
+  relevantCaptions,
+  type CaptionCheck,
+} from "./board.ts";
+import type { SoundCheck } from "./speech.ts";
 import { checkBody, verifyLesson } from "./lesson.ts";
 import { screenImage, screenTimes, type Blank, type Screen } from "./screen.ts";
 
@@ -83,7 +92,28 @@ export function withoutCue(text: string) {
     .join("\n");
 }
 
-export function composeLesson(text: string, steps: Step[], blank: Blank[] = []) {
+function audioNote(line: string, levels: number[]) {
+  const gap =
+    /^\[(\d+):(\d\d):(\d\d) – (\d+):(\d\d):(\d\d)\] \[No (?:captions in this interval|further captions)\.\]$/.exec(
+      line,
+    );
+  if (!gap) return;
+  const start = Number(gap[1]) * 3600 + Number(gap[2]) * 60 + Number(gap[3]);
+  const end = Number(gap[4]) * 3600 + Number(gap[5]) * 60 + Number(gap[6]);
+  if (end > levels.length || start + 2 >= end) return "Audio coverage could not be verified.";
+  return levels.slice(start + 1, end - 1).some((rms) => rms > 100)
+    ? "Audio signal detected within the gap. Check playback for missing speech."
+    : "Low audio level within the gap. Speech remains unverified.";
+}
+
+export function composeLesson(
+  text: string,
+  steps: Step[],
+  blank: Blank[] = [],
+  checks: CaptionCheck[] = [],
+  levels: number[] = [],
+  sound: SoundCheck[] = [],
+) {
   const paragraphs = text.trim().split(/\n{2,}/);
   const lines: string[] = [];
   const times = paragraphs.map((line) => {
@@ -95,6 +125,27 @@ export function composeLesson(text: string, steps: Step[], blank: Blank[] = []) 
     next = times[i] ?? next;
     times[i] = next;
   }
+  const supported = checks.filter(
+    ({ heard }) => text.includes(heard) && text.indexOf(heard) === text.lastIndexOf(heard),
+  );
+  function speech(paragraph: string) {
+    const words = withoutCue(paragraph);
+    lines.push(quote(words));
+    const note = audioNote(paragraph, levels);
+    if (note) lines.push(note);
+    for (const { heard, reading } of sound) {
+      if (words.includes(heard) && text.indexOf(heard) === text.lastIndexOf(heard))
+        lines.push(
+          "**Local speech check** A second transcription heard “" +
+            reading +
+            "”. Verify against playback.",
+        );
+    }
+    for (const { heard, reading } of supported) {
+      if (words.includes(heard))
+        lines.push("**Caption check** (screen evidence, wording unverified) " + reading);
+    }
+  }
   let cursor = 0;
   if (!steps.length)
     lines.push("## Speech only", "No readable writing was visible in the sampled screen frames.");
@@ -105,12 +156,12 @@ export function composeLesson(text: string, steps: Step[], blank: Blank[] = []) 
   for (const { at, heading, body } of steps) {
     lines.push("## " + heading, body);
     while (times[cursor] != null && times[cursor]! <= at) {
-      lines.push(quote(withoutCue(paragraphs[cursor++]!)));
+      speech(paragraphs[cursor++]!);
     }
   }
   if (steps.length && cursor < paragraphs.length)
     lines.push(next === null ? "## Speech" : "## Remaining speech");
-  for (; cursor < paragraphs.length; cursor++) lines.push(quote(withoutCue(paragraphs[cursor]!)));
+  for (; cursor < paragraphs.length; cursor++) speech(paragraphs[cursor]!);
   return lines.join("\n\n") + "\n";
 }
 
@@ -129,15 +180,19 @@ export async function saveLesson(
   parts: Part[],
   blank: Blank[],
   duration: number,
+  levels: number[] = [],
+  sound: SoundCheck[] = [],
 ) {
+  const suggestions: CaptionCheck[] = [];
   const steps: Step[] = [];
   const crops = new Map<string, number>();
   let prior = -1;
   for (const { times, reading } of parts) {
-    const { pages } = validateBoard(
-      { pages: reading.pages, skipped: reading.skipped },
+    const { pages, checks } = validateBoard(
+      { pages: reading.pages, skipped: reading.skipped, checks: reading.checks },
       times.length,
     );
+    suggestions.push(...checks);
     for (const page of pages) {
       const at = times[page.frame - 1]!;
       if (!Number.isFinite(at) || at <= prior)
@@ -176,7 +231,7 @@ export async function saveLesson(
   if (!text.trim()) throw new Problem("The transcript contains only cue times.");
   const textSha256 = sha256(text);
   const textPath = await inside(folder, textSha256 + ".txt");
-  const body = composeLesson(timedText, steps, blank);
+  const body = composeLesson(timedText, steps, blank, suggestions, levels, sound);
   const images = Array.from(crops.keys());
   checkBody(
     body,
@@ -201,6 +256,7 @@ export async function saveLesson(
     parts: parts.map(({ times, reading }) => ({
       times,
       used: reading.pages.map((p) => p.frame),
+      effort: reading.effort,
       elapsedMs: reading.elapsedMs,
       usage: reading.usage,
     })),
@@ -228,28 +284,53 @@ export async function createLesson(
   duration: number,
   screen: Screen | undefined,
   text: string,
-  reader: VisualReader,
+  reader: MeteredReader,
+  sound: SoundCheck[] = [],
 ) {
-  const { times, samples, blank } = await screenTimes(video, duration, screen);
+  const { times, samples, blank, levels, original } = await screenTimes(video, duration, screen);
   const parts: Part[] = [];
   const work = await inside(folder, ".visual");
   await mkdir(work, { recursive: true, mode: 0o700 });
   const pending = await inspectFile(await inside(folder, "Lesson.md"));
-  const groups = partition(times);
+  const legacy = partition(original);
+  const oldKey = legacy.length
+    ? readingKey(
+        videoSha256,
+        legacy[0]!,
+        screen,
+        reader.model,
+        captionWindow(text, 0, legacy.length === 1 ? duration + 8 : legacy[0]!.at(-1)! + 9),
+      )
+    : null;
+  const resumeOld = oldKey && (await inspectFile(await inside(work, oldKey + ".json")));
+  const groups = resumeOld ? legacy : partition(times, 32);
   let start = 0;
   for (const [i, group] of groups.entries()) {
     const end = i === groups.length - 1 ? duration : group.at(-1)! + 1;
-    const nearby = captionWindow(text, Math.max(0, start - 28), end + 8);
+    const from = Math.max(0, start - 28);
+    const { captions: nearby, doubtful } = resumeOld
+      ? { captions: captionWindow(text, from, end + 8), doubtful: false }
+      : relevantCaptions(text, group, from, end + 8);
     start = group.at(-1)!;
-    const key = readingKey(videoSha256, group, screen, reader.model, nearby);
+    const effort = doubtful ? (reader.reviewEffort ?? "low") : "low";
+    const key = readingKey(
+      videoSha256,
+      group,
+      screen,
+      reader.model,
+      resumeOld ? nearby : JSON.stringify(["screen-v2", effort, nearby]),
+    );
     const cache = await inside(work, key + ".json");
     const prior = await readBounded(cache, 512 * 1024);
     if (prior) {
       const data = JSON.parse(prior.toString("utf8"));
-      const board = validateBoard({ pages: data.pages, skipped: data.skipped }, group.length);
+      const board = validateBoard(
+        { pages: data.pages, skipped: data.skipped, checks: data.checks },
+        group.length,
+      );
       parts.push({
         times: group,
-        reading: { ...board, usage: data.usage, elapsedMs: data.elapsedMs },
+        reading: { ...board, effort, usage: data.usage, elapsedMs: data.elapsedMs },
       });
       continue;
     }
@@ -263,9 +344,24 @@ export async function createLesson(
         await writeFile(path, await screenImage(video, at, screen), { flag: "wx", mode: 0o600 });
         frames.push({ path, at });
       }
-      const reading = await readBoard(reader.executable, temp, reader.model, frames, nearby);
-      await publish(cache, JSON.stringify(reading) + "\n");
-      parts.push({ times: group, reading });
+      const call = await reader.reserve(key, effort, frames.length);
+      let accepted = false;
+      try {
+        const reading = await readBoard(
+          reader.executable,
+          temp,
+          reader.model,
+          frames,
+          nearby,
+          effort,
+          call.observe,
+        );
+        await publish(cache, JSON.stringify(reading) + "\n");
+        parts.push({ times: group, reading });
+        accepted = true;
+      } finally {
+        await call.finish(accepted);
+      }
     } finally {
       await rm(temp, { recursive: true, force: true });
     }
@@ -281,5 +377,7 @@ export async function createLesson(
     parts,
     blank,
     duration,
+    levels,
+    sound,
   );
 }

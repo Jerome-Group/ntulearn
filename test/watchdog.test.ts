@@ -155,7 +155,13 @@ test("old schedules are unverified and a regular file cannot be a mirror", async
 test("timeout closes the owned browser once and settles a failed attempt before reuse", (t) => {
   const { run, latest, receipt, requests } = demo(t);
   assert.match(run("timeout", 1), /timed out/);
-  assert.deepEqual(requests(), ["open", "/learn/api/v1/courses/one", "close"]);
+  assert.deepEqual(requests(), [
+    "open",
+    "/learn/api/v1/users/me",
+    "/learn/api/v1/users/synthetic/memberships",
+    "/learn/api/v1/courses/one",
+    "close",
+  ]);
   assert.equal(receipt().status, "failed");
   assert.equal(latest().status, "failed");
   assert.deepEqual(
@@ -181,4 +187,56 @@ test("disconnected means no browser, attempt, stale alarm or implicit enrollment
   writeFileSync(before, "retired receipt");
   assert.equal((await status(config)).status, "disconnected");
   assert.equal(existsSync(join(root, "requests.txt")), false);
+});
+
+test("locked, opened, re-locked and revised sites retain every edition and retry once", (t) => {
+  const { run, requests, receipt, manifest, mirror } = demo(t);
+  const read = (step: string, code = 0) => JSON.parse(run(step, code)).results[0];
+  const locked = read("locked", 1);
+  assert.equal(locked.access, "locked");
+  assert.equal(receipt().status, "refused");
+  assert(!requests().some((s) => s.includes("/courses/one")));
+  const first = read("first");
+  assert.equal(first.counts.downloaded, 1);
+  const pdf = manifest().entries.find((e) => e.kind === "attachment")!;
+  const baseline = readFileSync(join(mirror(), pdf.relativePath));
+  const closed = read("locked", 1);
+  assert.equal(closed.access, "locked");
+  assert.equal(receipt().manifestSha256, null);
+  assert(receipt().lastSuccessfulAt);
+  const next = read("revised");
+  assert.equal(next.counts.downloaded, 1);
+  assert.notEqual(manifest().entries.find((e) => e.kind === "attachment")?.sha256, pdf.sha256);
+  assert.deepEqual(readFileSync(join(mirror(), pdf.relativePath)), baseline);
+  const same = read("repeat");
+  assert.equal(same.counts.skipped, 1);
+  assert.equal(requests().filter((x) => x.includes("/bbcswebdav/one/")).length, 2);
+  checkChart("watchdog-ownership", "access", [
+    ["pending", "membership closed", locked.access],
+    [locked.access, "opens", first.access],
+    [first.access, "relocks", closed.access],
+    [closed.access, "reopens with revision", next.access],
+    [next.access, "no change", same.access],
+  ]);
+  const signIn = JSON.parse(run("signin", 1));
+  assert.equal(signIn.results.length, 1);
+  assert.equal(signIn.results[0].access, "login");
+  assert.equal(signIn.results[0].needsLogin, true);
+});
+
+test("Singapore due slots catch up across a missed Saturday and a sleeping morning", async () => {
+  const { slot } = await import("../src/jobs.ts");
+  const sat = "2026-12-05T12:00:00.000Z";
+  const morning = "2026-12-04T21:00:00.000Z";
+  for (let n = 0; n < 366; n++) {
+    for (const [kind, anchor, days] of [
+      ["daily", morning, 1],
+      ["weekly", sat, 7],
+    ] as const) {
+      const time = Date.parse(anchor) + Math.floor(n / days) * days * 86400000;
+      assert.equal(slot(kind, new Date(time - 1)), new Date(time - days * 86400000).toISOString());
+      assert.equal(slot(kind, new Date(time)), new Date(time).toISOString());
+      assert.equal(slot(kind, new Date(time + days * 86400000 - 1)), new Date(time).toISOString());
+    }
+  }
 });

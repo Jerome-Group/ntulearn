@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { missing, Problem, type Site } from "../config.ts";
 import {
   checkBytes,
@@ -14,7 +14,12 @@ import {
   type Receipt,
   setReceipt,
 } from "../evidence.ts";
-import { CourseRefused, type openClient, SessionRequired } from "../ntulearn/client.ts";
+import {
+  CourseLocked,
+  CourseRefused,
+  type openClient,
+  SessionRequired,
+} from "../ntulearn/client.ts";
 import { LaunchFailure } from "../ntulearn/session.ts";
 import type { Attachment } from "../ntulearn/client.ts";
 import { type Candidate, plan, prepare } from "./editions.ts";
@@ -23,7 +28,17 @@ import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
 import { HISTORY, priorManifest, remember } from "./history.ts";
 
 export type Client = SiteReader & Pick<Awaited<ReturnType<typeof openClient>>, "download">;
+export type Access = "open" | "empty" | "locked" | "refused" | "login" | "error";
+
+export function failedAccess(error: unknown): Access {
+  if (error instanceof CourseLocked) return "locked";
+  if (error instanceof CourseRefused) return "refused";
+  return error instanceof SessionRequired ? "login" : "error";
+}
+
 export type SiteResult = {
+  access: Access;
+  deferredVideos?: number;
   key: string;
   status: Exclude<Receipt["status"], "running">;
   counts: Receipt["counts"];
@@ -41,6 +56,8 @@ export function reason(error: unknown) {
     return "Chrome cleanup unconfirmed. Inspect the owned browser before retrying.";
   if (error instanceof SessionRequired)
     return "Session unavailable. Check npm run login. Interactive sign-in needs the account holder.";
+  if (error instanceof CourseLocked)
+    return "Course is locked. The next scheduled check will retry.";
   if (error instanceof CourseRefused)
     return "Access refused. Check site availability and enrollment.";
   if (error instanceof Problem) return error.message;
@@ -108,12 +125,17 @@ async function courseSummary(root: string, body: string) {
   );
 }
 
-async function copy(
+const video = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv)$/i;
+function isVideoAttachment(file: { path: string; attachment: Attachment }) {
+  return video.test(file.path) || /^video\//i.test(file.attachment.mimeType ?? "");
+}
+
+async function collect(
   site: Site,
   client: Client,
-  running: Receipt,
+  scope: "materials" | "manual" | "weekly",
   signal?: AbortSignal,
-): Promise<SiteResult> {
+) {
   const { files, unread } = await readSite(client, site.courseId);
   signal?.throwIfAborted();
   const root = site.destination;
@@ -131,17 +153,42 @@ async function copy(
   counts.uncopied = uncopiedPaths.length;
   await checkCourseBinding(site);
   const paths = new Map<Attachment, string>();
+  let deferredVideos = 0;
   const pending = plan(files);
   const topic = (row: (typeof pending)[number]) =>
     Number(row.file.kind === "page" && !!row.file.topic);
   for (const { file, id, collides } of pending.sort((a, b) => topic(a) - topic(b))) {
     signal?.throwIfAborted();
+    if (
+      scope === "weekly" &&
+      file.kind === "attachment" &&
+      !isVideoAttachment(file) &&
+      extname(file.path) &&
+      !/\.(?:html?|xhtml|vtt|srt|txt)$/i.test(file.path)
+    )
+      continue;
     if (!id) {
       issues.push("Missing or duplicate source identity. Review the site.");
       continue;
     }
+    if (scope === "materials" && file.kind === "attachment" && isVideoAttachment(file)) {
+      deferredVideos++;
+      continue;
+    }
     try {
       const item = await prepare(root, withTopicLinks(file, paths), id, collides, client.download);
+      if (
+        scope === "materials" &&
+        file.kind === "attachment" &&
+        video.test(item.entry.relativePath)
+      ) {
+        if (item.record) {
+          await checkBytes(root, item.entry);
+          await remember(root, item.entry, item.record.originalPath, item.record.fingerprint);
+        }
+        deferredVideos++;
+        continue;
+      }
       if (file.kind === "attachment") paths.set(file.attachment, item.entry.relativePath);
       const key = pathKey(item.entry.relativePath);
       if (claimed.has(key)) conflicts.add(key);
@@ -177,7 +224,52 @@ async function copy(
     else if (created) counts.downloaded++;
     else counts.skipped++;
   }
-  if (!entries.length && !issues.length && !counts.uncopied && !unread.length)
+  return {
+    entries,
+    counts,
+    verification,
+    needsLogin,
+    unread,
+    uncopiedPaths,
+    issues,
+    deferredVideos,
+  };
+}
+
+export async function weeklySources(site: Site, client: Client, signal?: AbortSignal) {
+  const previous = (await readReceipt(site, new Date().toISOString()))?.value;
+  await priorManifest(site, previous?.schemaVersion === 2 ? previous : undefined, "before-import");
+  const result = await collect(site, client, "weekly", signal);
+  if (result.needsLogin) throw new SessionRequired();
+  if (result.verification !== "passed")
+    throw new Problem("Check weekly source bytes before preparing recordings.");
+  if (result.unread.length || result.counts.uncopied)
+    result.issues.push("Some sources could not be checked for recordings.");
+  return { entries: result.entries, issues: result.issues };
+}
+
+async function copy(
+  site: Site,
+  client: Client,
+  running: Receipt,
+  signal?: AbortSignal,
+  materialsOnly = false,
+): Promise<SiteResult> {
+  const root = site.destination;
+  const {
+    entries,
+    counts,
+    verification,
+    needsLogin,
+    unread,
+    uncopiedPaths,
+    issues,
+    deferredVideos,
+  } = await collect(site, client, materialsOnly ? "materials" : "manual", signal);
+  const empty = !entries.length && !issues.length && !counts.uncopied && !unread.length;
+  if (empty && deferredVideos)
+    issues.push("Only video attachments are pending. Check the weekly run.");
+  else if (empty)
     issues.push("No source material returned. Confirm site access and content before retrying.");
   signal?.throwIfAborted();
   counts.failures = issues.length;
@@ -204,6 +296,8 @@ async function copy(
   });
   return {
     key: site.key,
+    access: needsLogin ? "login" : empty && !deferredVideos ? "empty" : "open",
+    ...(deferredVideos && { deferredVideos }),
     status,
     counts,
     unread,
@@ -219,10 +313,11 @@ export async function importSite(
   attemptId: string,
   client: Client,
   signal?: AbortSignal,
+  materialsOnly = false,
 ): Promise<SiteResult> {
   const running = await begin(site, attemptId);
   try {
-    return await copy(site, client, running, signal);
+    return await copy(site, client, running, signal, materialsOnly);
   } catch (error) {
     const status = error instanceof CourseRefused ? "refused" : "failed";
     const verification = status === "refused" ? "skipped" : "failed";
@@ -234,6 +329,7 @@ export async function importSite(
     });
     return {
       key: site.key,
+      access: failedAccess(error),
       status,
       counts: emptyCounts(),
       verification,

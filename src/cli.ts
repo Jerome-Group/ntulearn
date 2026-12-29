@@ -1,16 +1,18 @@
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { loadConfig, Problem } from "./config.ts";
+import { mediaUsage } from "./media/budget.ts";
 import { openClient } from "./ntulearn/client.ts";
 import { openLoginWindow } from "./ntulearn/session.ts";
 import { pull, retryFiling, scheduleSites } from "./pull.ts";
 import { Busy, progress, runImport, withProfile } from "./run.ts";
 import { health, status } from "./schedule.ts";
 import { reason } from "./sync/import.ts";
+import { runWeekly, weeklyStatus } from "./weekly.ts";
 import { verify } from "./verify.ts";
 
 const usage =
-  "Use pull [key|all], status or verify [key|all]. Also available: retry-filing, login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog.";
+  "Use pull [key|all], status or verify [key|all]. Also available: retry-filing, login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog, weekly, watchdog-due or weekly-due.";
 
 async function main([command, key, ...other]: string[]) {
   if (
@@ -21,6 +23,9 @@ async function main([command, key, ...other]: string[]) {
       "login",
       "discover",
       "watchdog",
+      "watchdog-due",
+      "weekly",
+      "weekly-due",
       "schedule-sites",
       "pull",
       "retry-filing",
@@ -40,7 +45,11 @@ async function main([command, key, ...other]: string[]) {
     case "status":
       return {
         ...(await status(config)),
-        ...(config.libraryRoot && { manual: await progress(config) }),
+        ...(config.libraryRoot && {
+          manual: await progress(config),
+          mediaUsage: await mediaUsage(config).catch(() => ({ status: "invalid" })),
+          weekly: await weeklyStatus(config).catch(() => ({ status: "invalid" })),
+        }),
       };
     case "schedule-sites":
       if (!key) throw new Problem(usage);
@@ -55,6 +64,10 @@ async function main([command, key, ...other]: string[]) {
       if (config.libraryRoot)
         throw new Problem("Use pull with a course key or all to include recordings and filing.");
       return runImport(config, false, key);
+    case "weekly":
+    case "weekly-due":
+      return runWeekly(config, command === "weekly-due");
+    case "watchdog-due":
     case "watchdog": {
       const deadline = setTimeout(() => {
         process.stderr.write(
@@ -63,7 +76,7 @@ async function main([command, key, ...other]: string[]) {
         process.exit(1);
       }, config.watchdogTimeoutMs + 5000);
       try {
-        return await runImport(config, true);
+        return await runImport(config, true, "all", false, command === "watchdog-due");
       } finally {
         clearTimeout(deadline);
       }

@@ -69,7 +69,7 @@ function exercise(name: string | undefined, formal: boolean) {
   const tests = selected.flatMap(([, area]) => area.behavior.slice(2));
   const result = spawnSync(process.execPath, ["--test", "--test-reporter=tap", ...tests], {
     encoding: "utf8",
-    timeout: 120_000,
+    timeout: 240_000,
   });
   process.stdout.write(result.stdout ?? "");
   process.stderr.write(result.stderr ?? "");

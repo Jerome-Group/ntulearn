@@ -42,7 +42,7 @@ function difference(a: Buffer, b: Buffer) {
 }
 
 export type Blank = [number, number];
-export function scanScreens(step: number) {
+export function scanScreens(step: number, compact = true) {
   const blank: Blank[] = [];
   let dark: number | undefined;
   const endBlank = (t: number) => {
@@ -53,9 +53,24 @@ export function scanScreens(step: number) {
     reference: Buffer | undefined,
     start = 0,
     n = 0;
-  const candidates: { at: number; score: number }[] = [];
+  const candidates: { at: number; score: number; continuedAt?: number }[] = [];
+  let previous: Buffer | undefined;
   const end = (score: number) => {
-    if (last && n > start) candidates.push({ at: (n - 0.5) * step, score });
+    if (last && n > start) {
+      const at = (n - 0.5) * step;
+      const prior = candidates.at(-1);
+      if (prior && previous && at - prior.at <= 150) {
+        const { added, erased } = difference(previous, last);
+        if (
+          !erased &&
+          added < 5500 &&
+          previous.reduce((sum, pixel) => sum + pixel, 0) > 128 * frameSize
+        )
+          prior.continuedAt = at;
+      }
+      candidates.push({ at, score });
+      previous = last;
+    }
     start = n;
     reference = undefined;
   };
@@ -71,6 +86,7 @@ export function scanScreens(step: number) {
       dark ??= n * step;
       end(50000);
       last = undefined;
+      previous = undefined;
     } else {
       endBlank(n * step);
       if (last && reference) {
@@ -88,21 +104,31 @@ export function scanScreens(step: number) {
   function finish() {
     end(50000);
     const limit = Math.max(4, Math.ceil((n * step) / 50));
-    const selected: number[] = [];
+    const selected: typeof candidates = [];
     const spacing = Math.min(14, (n * step) / 5);
-    for (const { at } of candidates.sort((a, b) => b.score - a.score || b.at - a.at)) {
-      if (selected.every((t) => Math.abs(t - at) >= spacing)) selected.push(at);
+    for (const candidate of candidates.sort((a, b) => b.score - a.score || b.at - a.at)) {
+      if (selected.every((item) => Math.abs(item.at - candidate.at) >= spacing))
+        selected.push(candidate);
       if (selected.length >= limit) break;
     }
     endBlank(n * step);
-    return { times: selected.sort((a, b) => a - b), blank };
+    selected.sort((a, b) => a.at - b.at);
+    const times: number[] = [];
+    let first = selected[0]?.at ?? 0;
+    for (const [i, item] of selected.entries()) {
+      const next = selected[i + 1];
+      if (compact && next && next.at - first <= 150 && item.continuedAt === next.at) continue;
+      times.push(item.at);
+      if (next) first = next.at;
+    }
+    return { times, blank, original: selected.map((x) => x.at) };
   }
   return { push, finish };
 }
 
-export async function screenTimes(path: string, duration: number, screen?: Screen) {
+export async function screenTimes(path: string, duration: number, screen?: Screen, compact = true) {
   const step = Math.min(duration, duration < 900 ? 2 : 3);
-  const scan = scanScreens(step);
+  const scan = scanScreens(step, compact);
   const filter = crop(screen) + "scale=160:90:flags=area,format=gray";
   const child = spawn(
     "ffmpeg",
@@ -110,15 +136,41 @@ export async function screenTimes(path: string, duration: number, screen?: Scree
       ...input,
       "-i",
       path,
-      "-an",
+      "-map",
+      "0:a:0",
+      "-ac",
+      "1",
+      "-ar",
+      "8000",
+      "-f",
+      "s16le",
+      "pipe:3",
+      "-map",
+      "0:v:0",
       "-vf",
       "fps=1/" + step + "," + filter,
       "-f",
       "rawvideo",
       "pipe:1",
     ],
-    { stdio: ["ignore", "pipe", "ignore"] },
+    { stdio: ["ignore", "pipe", "ignore", "pipe"] },
   );
+  const levels: number[] = [];
+  let count = 0,
+    energy = 0;
+  let odd: Buffer | undefined;
+  const audio = child.stdio[3]!;
+  audio.on("data", (data: Buffer) => {
+    const chunk = odd ? Buffer.concat([odd, data]) : data;
+    odd = chunk.length % 2 ? chunk.subarray(-1) : undefined;
+    for (let i = 0; i + 1 < chunk.length; i += 2) {
+      energy += chunk.readInt16LE(i) ** 2;
+      if (++count === 8000) {
+        levels.push(Math.sqrt(energy / count));
+        count = energy = 0;
+      }
+    }
+  });
   const done = new Promise<number | null>((resolve) => {
     child.on("error", () => resolve(null));
     child.on("close", resolve);
@@ -126,7 +178,7 @@ export async function screenTimes(path: string, duration: number, screen?: Scree
   let chunk: Buffer = Buffer.alloc(0),
     n = 0;
   try {
-    for await (const piece of child.stdout) {
+    for await (const piece of child.stdout!) {
       chunk = chunk.length ? Buffer.concat([chunk, piece]) : piece;
       while (chunk.length >= frameSize) {
         scan.push(chunk.subarray(0, frameSize));
@@ -141,8 +193,15 @@ export async function screenTimes(path: string, duration: number, screen?: Scree
       Math.abs(n * step - duration) > Math.max(3, 2 * step)
     )
       throw new Problem("Could not scan the full video. Check the video track and FFmpeg.");
-    const { times, blank } = scan.finish();
-    return { samples: n, times, blank: blank.map(([a, b]): Blank => [a, Math.min(duration, b)]) };
+    if (count) levels.push(Math.sqrt(energy / count));
+    const { times, blank, original } = scan.finish();
+    return {
+      samples: n,
+      times,
+      original,
+      levels,
+      blank: blank.map(([a, b]): Blank => [a, Math.min(duration, b)]),
+    };
   } finally {
     if (child.exitCode === null) child.kill();
   }

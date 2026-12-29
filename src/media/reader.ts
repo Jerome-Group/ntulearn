@@ -15,11 +15,13 @@ const flags = [
   "features.memories=false",
   'web_search="disabled"',
   "project_doc_max_bytes=0",
-  'model_reasoning_effort="low"',
 ];
-const usageSchema = z.object({
+export const usageSchema = z.object({
   input_tokens: z.int().nonnegative(),
   output_tokens: z.int().nonnegative(),
+  cached_input_tokens: z.int().nonnegative().optional(),
+  reasoning_output_tokens: z.int().nonnegative().optional(),
+  cache_write_input_tokens: z.int().nonnegative().optional(),
 });
 
 export async function readScreens(
@@ -29,6 +31,8 @@ export async function readScreens(
   images: string[],
   input: string,
   schema: unknown,
+  effort: "low" | "medium" = "low",
+  observe?: (usage: z.infer<typeof usageSchema>) => void,
 ): Promise<{ value: unknown; elapsedMs: number; usage: z.infer<typeof usageSchema> }> {
   if (!isAbsolute(executable) || !isAbsolute(directory))
     throw new Problem("Visual reader requires absolute executable and scratch paths.");
@@ -50,10 +54,11 @@ export async function readScreens(
     const args = ["exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check"];
     args.push("-s", "read-only", "-m", model, "--output-schema", schemaPath, "--json");
     for (const flag of flags) args.push("-c", flag);
+    args.push("-c", 'model_reasoning_effort="' + effort + '"');
     for (const image of images) args.push("-i", image);
     args.push("-");
     const started = performance.now();
-    const output = await new Promise<string>((resolve, reject) => {
+    const { output, failed } = await new Promise<{ output: string; failed: boolean }>((resolve) => {
       let inputFailed = false;
       const child = execFile(
         executable,
@@ -74,7 +79,7 @@ export async function readScreens(
           killSignal: "SIGKILL",
           maxBuffer: 4 * 1024 * 1024,
         },
-        (error, stdout) => (error || inputFailed ? reject() : resolve(stdout)),
+        (error, stdout) => resolve({ output: stdout, failed: !!error || inputFailed }),
       );
       child.stdin?.on("error", () => {
         inputFailed = true;
@@ -83,15 +88,26 @@ export async function readScreens(
     });
     const elapsedMs = Math.round(performance.now() - started);
 
-    issue = "Incomplete visual reader response. Retry with the same images.";
+    if (!failed) issue = "Incomplete visual reader response. Retry with the same images.";
     const events = output
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-    if (events.shift()?.type !== "thread.started") throw new Problem(issue);
-    if (events.shift()?.type !== "turn.started") throw new Problem(issue);
     const final = events.pop();
-    if (final?.type !== "turn.completed") throw new Problem(issue);
+    const usage = usageSchema.safeParse(final?.usage);
+    if (
+      final?.type !== "turn.completed" ||
+      !usage.success ||
+      events.some((event) => event?.type === "turn.completed")
+    )
+      throw new Problem(issue);
+    observe?.(usage.data);
+    if (
+      failed ||
+      events.shift()?.type !== "thread.started" ||
+      events.shift()?.type !== "turn.started"
+    )
+      throw new Problem(issue);
     const messages: string[] = [];
     for (const event of events) {
       if (!["item.started", "item.updated", "item.completed"].includes(event.type))
@@ -102,7 +118,7 @@ export async function readScreens(
       if (event.type === "item.completed") messages.push(item.text);
     }
     if (messages.length !== 1) throw new Problem(issue);
-    return { value: JSON.parse(messages[0]!), elapsedMs, usage: usageSchema.parse(final.usage) };
+    return { value: JSON.parse(messages[0]!), elapsedMs, usage: usage.data };
   } catch {
     throw new Problem(issue);
   } finally {

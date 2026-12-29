@@ -5,8 +5,9 @@ a mounted volume. The agent runs an authorized pull and checks what filed.
 NTULearn is read-only upstream. Every new site starts disconnected.
 
 NTULearn produces the transcript. Academic OS organizes the finished
-files, protects local edits and owns morning maintenance. A manual pull
-runs the whole workflow. It never enables a scheduled course.
+files, protects local edits and owns morning filing. Daily imports check
+materials. Weekly imports prepare new or unfinished lessons. A manual
+pull can do both and never enables a scheduled course.
 
 ## Manual import
 
@@ -79,7 +80,7 @@ leaves the video unresolved.
 
 ## One lesson per recording
 
-With `visualReader` configured, a manual pull automatically reads the board
+With `visualReader` configured, manual and weekly imports read the board
 in lectures, tutorials, reviews and related teaching videos. It selects
 frames across the recording and sends them with nearby captions to the
 configured model. The lesson pairs quoted speech with the visible steps
@@ -91,8 +92,13 @@ Use a Markdown editor with math enabled. Inline expressions use `$...$`.
 Display equations use `$$` on separate lines. An exercise label belongs
 in the following paragraph so it stays visible beside the question.
 
-The importer uses supplied captions, including uncertain words. It marks
-long gaps and runs local speech recognition only when text is absent.
+The importer preserves supplied captions and reviewed speech. A caption
+check beside a quote suggests a reading from the screen. It may be wrong.
+For a timed claim of an error, local speech recognition can check up to
+two 16-second clips. A numeric alternative needs five matching words.
+An audio level check flags sound inside long caption gaps. Listen before
+accepting a correction. With no captions the local reader transcribes the
+whole recording.
 A matching VTT, SRT or TXT beside a local video also supplies speech.
 The same video can reuse its verified text if the original captions disappear.
 Set `visualLessons` to `false` on sites with standard clips to exclude them
@@ -102,7 +108,7 @@ Repeat the same pull to resume. The producer reuses accepted frame batches
 in `Recordings/<video SHA-256>/.visual/`. A finished `Lesson.json` binds the
 Markdown, TXT and images to the video. Later title or caption changes do
 not trigger another reading. Restore damaged bytes from a verified copy.
-The scheduled path cannot start a model or speech recognition.
+The daily watchdog cannot start a model or speech recognition.
 
 ## Setup
 
@@ -129,7 +135,27 @@ For visual lessons set the top-level `visualReader` object before the pull.
 Use an absolute `executable` path to a signed-in Codex CLI and a vision-capable
 `model` supported by that account. The reader runs without web, shell or
 app tools. Keep study material within the approved account. Without a
-visual reader, manual imports can still produce plain text.
+visual reader, eligible recordings can still produce plain text.
+
+The model receives images and text. Effort defaults to `low`. Set
+`visualReader.reviewEffort` to `medium` for batches containing doubtful
+captions. Set all four `visualReader.budget` fields to override these limits.
+
+```json
+{ "runCalls": 16, "runTokens": 400000, "weekCalls": 24, "weekTokens": 600000 }
+```
+
+Manual pulls share one run allowance from 05:00 Singapore time. Weekly
+retries share one from Saturday 20:00. Both draw on the same weekly ledger
+from Monday 00:00. The importer reserves one call and 60,000 tokens before
+each batch. A completed turn replaces the reservation with input plus
+output. Cached input and reasoning are subsets. Unknown usage stays
+reserved. These are admission checks. A turn can report more than its
+reservation because the CLI only reports totals after the call.
+Check `mediaUsage` in `ntulearn status` and `media-usage/<Monday>.json`
+beside `statePath`. Deferred batches appear in `recordings.json`. A later
+pull resumes from the last accepted batch. Lower the limits to pause new
+reader calls without stopping file imports.
 
 Before the first reading, a verified `Reviewed.txt` in
 `Recordings/<video SHA-256>/` can supply corrected speech.
@@ -146,24 +172,64 @@ Pin `entryId` in the matching digest entry with the evidence in `notes`.
 For a confirmed room capture without a class, `nonTeaching: true` keeps
 the video in the private index without creating a weekly transcript.
 
-## Future scheduling
+## Daily materials
 
-Leave the watchdog unloaded for manual use. With explicit authorization,
-`ntulearn schedule-sites AB1234,AB1234-TUT` replaces the scheduled roster
-with verified mapped sites. `ntulearn schedule-sites off` clears it. Neither
-command runs an import or changes a system job. An empty roster returns
-`disconnected` without opening Chrome or producing missing-site alarms.
+The daily watchdog checks the exact enabled course IDs. An explicit closed
+membership stays locked until a later check. An empty source list stays
+partial. Other sites continue after a refusal or provider error. A shared
+sign-in prompt stops the run. Run `ntulearn status` for the last access
+result. Compare `latest.json` with `logs/<attemptId>.json` beside `statePath`.
 
-A future installation needs a guarded
-[05:00 Singapore time job](config/com.jerome-group.ntulearn.watchdog.example.plist).
-For Academic OS, activate the corresponding semesters and point
-`ntulearn.schedulePath` at the producer’s `latest.json` beside `statePath`.
-Its 06:00 Singapore time run checks the scheduled receipts.
-Only `watchdog` writes the scheduled `latest.json`. A manual pull cannot
-satisfy a scheduled run. Pulling a scheduled site again replaces its site
-receipt. The older scheduled check then reports `different-attempt`.
-Rehearse both paths with the
-[isolated pair](.agents/skills/verify/features/manual-library.md).
+With a library, the watchdog leaves known videos, galleries, players and
+the recording index for the weekly job. It may need to fetch an unlabelled
+file once to identify it. The log counts deferred video attachments.
+The morning receipt covers ordinary materials only.
+
+## Weekly recordings
+
+With a private library, `ntulearn weekly` checks enabled teaching sites,
+including galleries, embedded players and attached recordings. A provider
+without a reliable revision identifier may require another download to
+check the bytes. Verified lessons still skip speech and board reading.
+`visualLessons: false` excludes a site. A weekly import publishes its
+own `weekly/latest.json` beside `statePath` and preserves each finished
+attempt under `weekly/<attemptId>/`. Compare the SHA-256 of
+`<siteId>.json` there with `recordingsSha256` in `run.json`.
+A newer day or manual pull leaves this snapshot available for filing.
+The `daily-status.json` and `weekly/status.json` summaries contain enabled
+site identifiers, access, progress and the latest successful attempt time.
+Match the attempt ID to the corresponding latest receipt first.
+
+### Schedule and recovery
+
+For manual use leave both jobs unloaded. With authorization, run
+`ntulearn schedule-sites AB1234,AB1234-TUT` to replace the exact roster.
+`ntulearn schedule-sites off` disconnects both jobs without deleting
+anything. Neither command changes launchd.
+
+On a Mac set to Singapore time, adapt the [daily job](config/com.jerome-group.ntulearn.watchdog.example.plist)
+and [Saturday job](config/com.jerome-group.ntulearn.weekly.example.plist)
+to your absolute installed command and private log paths. The command
+must check the configured mount before using the library or scratch space.
+Test `ntulearn health`, then bootstrap the chosen plist in the logged-in
+user's launchd domain. Boot out just that label to pause it.
+
+The 05:00 daily and 20:00 Saturday jobs use `watchdog-due` and `weekly-due`.
+The additional 20-minute and 45-minute checks catch missed slots.
+A settled slot returns `not-due` without contacting campus. One unattended
+retry can recover an interrupted writer. Check `weekly.due` in
+`ntulearn status` for an abandoned run. After two interruptions in a slot,
+check the logs before starting a fresh attempt. For a sign-in failure, finish
+`ntulearn login` and retry. After checking the reason for a failed job,
+`ntulearn watchdog` or `ntulearn weekly` starts a fresh scheduled attempt.
+A manual pull cannot satisfy either job. Pulling a scheduled site manually
+can change its daily site receipt to `different-attempt`.
+
+Academic OS can read `ntulearn.schedulePath` and
+`ntulearn.weeklySchedulePath` at its 06:00 filing run. Point each at the
+corresponding latest receipt after installing a compatible reader.
+Rehearse the [isolated pair](.agents/skills/verify/features/manual-library.md).
+Neither producer job invokes filing.
 
 ## Verification profile
 

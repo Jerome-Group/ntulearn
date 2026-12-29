@@ -11,3 +11,5 @@ src/sync/files.ts
 src/sync/history.ts
 src/sync/editions.ts
 src/sync/import.ts
+src/jobs.ts
+src/weekly.ts

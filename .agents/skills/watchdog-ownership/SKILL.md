@@ -14,3 +14,17 @@ with two CLI writers and the subsequent manual copy. Separate probes check
 Singapore clock boundaries, death during a site read and retry. Locks assume
 cooperating processes on one host. The suite cannot establish launchd wake
 behavior or cross-device exclusion.
+
+Replay the [access trace](access.mmd) in the watchdog suite. Check the
+closed membership against the request log. The closed site must have a
+refused receipt with no current manifest. Compare both editions after it
+reopens. A shared login prompt stops the batch. A site refusal does not.
+The manual library suite adds an empty outline, a provider error, a missing
+video download and a disabled site. The daily pull must leave a private
+index edit untouched and produce no media evidence.
+
+Replay the [weekly trace](weekly.mmd) with
+`bin/ntulearn-agent formal manual-library`. Follow the pinned recording
+snapshot after another day and a manual import. Compare the running
+receipt with `weekly.due` after writer exit and after its three-hour limit. Check the actual launchd
+job separately. The mock clock covers the daily and weekly boundaries.

@@ -51,7 +51,8 @@ const attachmentBody = [
 ].join("\n");
 const tutorial = step === "tutorial" || step === "correction";
 const changes = step !== "first" && step !== "tutorial";
-const title = tutorial ? "Tutorial 07 Questions" : "Slides";
+const movie = step === "edition" || step === "revised-movie";
+const title = movie ? "Lecture 2026-01-05" : tutorial ? "Tutorial 07 Questions" : "Slides";
 const trace = (event: string) => appendFileSync(join(root, "requests.txt"), event + "\n");
 if (process.env.NTULEARN_CLOCK)
   mock.timers.enable({
@@ -62,10 +63,22 @@ if (process.env.NTULEARN_CLOCK)
 function reply(path: string) {
   if (path.endsWith("/users/me")) return { id: "synthetic" };
   if (path.endsWith("/memberships"))
-    return { results: [{ course: { id: "one" } }, { course: { id: "two" } }] };
+    return {
+      results: [
+        { course: { id: "one", effectiveAvailability: step !== "locked" } },
+        { course: { id: "two" } },
+        ...(step === "mixed"
+          ? ["shut", "empty", "denied", "offline"].map((id) => ({
+              course: { id, effectiveAvailability: id !== "shut" },
+            }))
+          : []),
+      ],
+    };
   const site = path.split("/")[5];
+  if (site === "empty")
+    return path.endsWith("/empty") ? { id: site, displayName: "Empty" } : { results: [] };
   assert(site === "one" || site === "two" || site === "parked");
-  const updated = changes && site === "one";
+  const updated = changes && site === "one" && step !== "edition";
   if (path.endsWith("/" + site))
     return { id: site, displayId: site, displayName: "Example " + site };
   if (path.endsWith("/contents/ROOT/children"))
@@ -112,7 +125,7 @@ function reply(path: string) {
           contentDetail: {
             "resource/x-bb-file": {
               file: {
-                fileName: title + ".pdf",
+                fileName: title + (step === "video" || movie ? ".mp4" : ".pdf"),
                 fileId: "slides-file",
                 permanentUrl: "/bbcswebdav/" + site + "/slides",
               },
@@ -233,9 +246,18 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           });
         const site = path.includes("/one/") ? "one" : path.includes("/parked/") ? "parked" : "two";
         const denied =
+          path.endsWith("/courses/denied") ||
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
           ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
+        if (movie && path.startsWith("/bbcswebdav/"))
+          return {
+            status: () => 200,
+            url: () => url,
+            headers: () => ({ "content-type": "video/mp4" }),
+            dispose: async () => {},
+            body: async () => Buffer.from("movie " + step),
+          };
         if (attached && path.startsWith("/bbcswebdav/"))
           return {
             status: () => 200,
@@ -259,8 +281,8 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
             },
           };
         return {
-          status: () => (denied ? 403 : 200),
-          ok: () => !denied,
+          status: () => (denied ? 403 : path.endsWith("/courses/offline") ? 503 : 200),
+          ok: () => !denied && !path.endsWith("/courses/offline"),
           url: () => url,
           headers: () => ({ "content-type": "application/pdf" }),
           dispose: async () => {},
