@@ -1,0 +1,17 @@
+src/cli.mjs
+src/cli.ts
+src/config.ts
+src/jobs.ts
+src/run.ts
+src/weekly.ts
+src/notes
+src/media/budget.ts
+src/media/reader.ts
+src/media/index.ts
+src/media/library.ts
+src/media/lesson.ts
+src/media/screen.ts
+src/media/visual.ts
+src/sync/files.ts
+src/evidence.ts
+src/verify.ts

@@ -1,0 +1,6 @@
+stateDiagram-v2
+    waiting --> waiting: register PDF before class
+    waiting --> complete: frozen lecture arrives
+    complete --> complete: register annotated edition
+    complete --> complete: replay
+    complete --> attention: review edited

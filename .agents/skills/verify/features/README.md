@@ -8,3 +8,4 @@ Run `bin/ntulearn-agent drive NAME` after installation. Omit NAME for all journe
 | [custody](custody.md) | sync, verify | Original and revised hashes, site-scoped manifest, refusal and recovery |
 | [watchdog](watchdog.md) | health, watchdog, watchdog-due, status | Writer exclusion, morning slot, summary, exit and interrupted-run recovery |
 | [manual-library](manual-library.md) | pull, weekly, weekly-due, retry-filing, status, verify | Empty outlines, independent site bindings, weekly snapshots, budget recovery, private lessons, filing and recovery |
+| [lecture-notes](lecture-notes.md) | review-notes, weekly-due, status, verify | Registered PDFs, later annotations, page and frame matches, immutable corrections and independent replay |

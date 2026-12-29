@@ -9,7 +9,7 @@ import { usageSchema } from "./reader.ts";
 
 const defaults = { runCalls: 16, runTokens: 400000, weekCalls: 24, weekTokens: 600000 };
 const reservation = 60000;
-const scopeSchema = z.enum(["weekly", "manual"]);
+const scopeSchema = z.enum(["weekly", "manual", "notes"]);
 type Scope = z.infer<typeof scopeSchema>;
 type Settings = Pick<Config, "directory" | "visualReader">;
 const entry = z
@@ -157,6 +157,23 @@ export function meteredReader(
             scope +
             " slot.",
         );
+      if (scope === "notes") {
+        const notes = attempts.filter((item) => item.scope === "notes");
+        if (same.some((item) => item.batch === batch))
+          throw new Problem(
+            "Deferred at batch " +
+              batch.slice(0, 12) +
+              ". Check the previous attempt. Resume after 05:00 Singapore.",
+          );
+        const priorBatch = notes.filter((item) => item.batch === batch);
+        if (priorBatch.length >= 2 || full(notes, 8, 200000))
+          throw new Problem(
+            "Deferred at batch " +
+              batch.slice(0, 12) +
+              ". Notes allowance reached. Resume after Monday 00:00 Singapore.",
+          );
+        if (priorBatch.length) effort = reader.reviewEffort ?? effort;
+      }
       const attempt: Entry = {
         attemptId,
         scope,
@@ -176,6 +193,7 @@ export function meteredReader(
       await save();
       const start = performance.now();
       return {
+        effort,
         observe(usage: z.infer<typeof usageSchema>) {
           attempt.usage = usage;
         },

@@ -1,7 +1,7 @@
 import { readdir, lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { readReport } from "./media/library.ts";
-import { verifyPublished } from "./media/index.ts";
+import { verifyPublished, verifyReviews } from "./media/index.ts";
 import { type Config, missing, Problem, ready, select, type Site } from "./config.ts";
 import {
   checkCourseBinding,
@@ -91,6 +91,7 @@ export async function verify(config: Config, key?: string, expected?: Attempt) {
           : config.libraryRoot
             ? { status: "unchecked" }
             : null;
+        if (report && !expected) await verifyReviews(config, site, report);
         if (report && JSON.stringify(report) !== JSON.stringify(await readReport(site)))
           throw new Problem("Recording report changed. Check again.");
         sites.push({

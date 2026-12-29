@@ -109,6 +109,30 @@
         "lesson": ".agents/skills/manual-library/lesson.mmd",
         "weekly": ".agents/skills/watchdog-ownership/weekly.mmd"
       }
+    },
+    "lecture-notes": {
+      "journey": ".agents/skills/verify/features/lecture-notes.md",
+      "behavior": ["node", "--test", "test/notes.test.ts"],
+      "formal": {
+        "skill": ".agents/skills/lecture-notes/SKILL.md",
+        "bindings": ".agents/skills/lecture-notes/sources.txt",
+        "suite": "test/notes.test.ts",
+        "controls": [
+          "registration before or after",
+          "wrong binding, changed PDF",
+          "week or topic alone",
+          "unsupported transcript wording",
+          "a settled weekly slot",
+          "registration moves during",
+          "an edited transcript, media",
+          "all two-edition registrations",
+          "similar vocabulary",
+          "an interrupted note",
+          "an abstention is reusable",
+          "invented pages, ambiguous excerpts"
+        ],
+        "chart": ".agents/skills/lecture-notes/review.mmd"
+      }
     }
   }
 }
