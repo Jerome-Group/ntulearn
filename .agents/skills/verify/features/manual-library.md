@@ -57,3 +57,7 @@ With the consumer down, expect complete acquisition and failed filing.
 Restore the launcher, set the campus fixture to interrupt any pull and run
 `retry-filing`. Require the same attempt and source results, a matching
 consumer receipt and complete status. Damage the PDF and require refusal.
+
+With Chrome installed, run `node scripts/empty-outline.ts` offline.
+Only a visible empty course with no listed items confirms an absent gallery.
+A gallery with zero entries is a separate result.

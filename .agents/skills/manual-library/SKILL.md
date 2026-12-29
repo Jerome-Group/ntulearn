@@ -42,3 +42,7 @@ With the consumer down, expect complete acquisition and failed filing.
 Restore the launcher, set the campus fixture to interrupt any pull and run
 `retry-filing`. Require the same attempt and source results, a matching
 consumer receipt and complete status. Damage the PDF and require refusal.
+
+Run `node scripts/empty-outline.ts` with Chrome for the [outline trace](outline.mmd).
+The browser receives a synthetic page through local routing. A hidden empty
+state or a conflicting item list must leave gallery coverage partial.

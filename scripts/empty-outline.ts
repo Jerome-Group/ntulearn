@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { gallery } from "../src/media/gallery.ts";
-import { courseSchema } from "../src/ntulearn/schema.ts";
+import { checkChart } from "../test/support/flow.ts";
+import { courseSchema, itemSchema, type Item } from "../src/ntulearn/schema.ts";
 import { courseUrl } from "../src/ntulearn/urls.ts";
 
 const browser = await chromium.launch({ channel: "chrome" });
@@ -17,19 +18,27 @@ try {
         })
       : route.abort(),
   );
-  const inspect = () =>
+  const inspect = (items: Item[] = []) =>
     gallery(context, {
       course,
-      items: [],
+      items,
       announcements: [],
       unavailable: { announcements: false, conversations: false },
     });
-  assert.deepEqual(await inspect(), { status: "absent", total: null, cards: [], issues: [] });
+  const empty = await inspect();
+  assert.deepEqual(empty, { status: "absent", total: null, cards: [], issues: [] });
   hidden = true;
   const incomplete = await inspect();
   assert.equal(incomplete.status, "partial");
   assert.deepEqual(incomplete.issues, ["Course content did not finish loading."]);
-  console.log("Visible empty outline has no gallery. Hidden placeholder remains unresolved.");
+  hidden = false;
+  const conflict = await inspect([itemSchema.parse({ id: "item", title: "Slides" })]);
+  assert.equal(conflict.status, "partial");
+  checkChart("manual-library", "outline", [
+    ["loading", "visible empty outline", empty.status],
+    ["loading", "hidden placeholder", incomplete.status],
+    ["loading", "inventory contradicts placeholder", conflict.status],
+  ]);
 } finally {
   await browser.close();
 }
