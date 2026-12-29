@@ -62,8 +62,20 @@ if (process.env.NTULEARN_CLOCK)
 function reply(path: string) {
   if (path.endsWith("/users/me")) return { id: "synthetic" };
   if (path.endsWith("/memberships"))
-    return { results: [{ course: { id: "one" } }, { course: { id: "two" } }] };
+    return {
+      results: [
+        { course: { id: "one", effectiveAvailability: step !== "locked" } },
+        { course: { id: "two" } },
+        ...(step === "mixed"
+          ? ["shut", "empty", "denied", "offline"].map((id) => ({
+              course: { id, effectiveAvailability: id !== "shut" },
+            }))
+          : []),
+      ],
+    };
   const site = path.split("/")[5];
+  if (site === "empty")
+    return path.endsWith("/empty") ? { id: site, displayName: "Empty" } : { results: [] };
   assert(site === "one" || site === "two" || site === "parked");
   const updated = changes && site === "one";
   if (path.endsWith("/" + site))
@@ -112,7 +124,7 @@ function reply(path: string) {
           contentDetail: {
             "resource/x-bb-file": {
               file: {
-                fileName: title + ".pdf",
+                fileName: title + (step === "video" ? ".mp4" : ".pdf"),
                 fileId: "slides-file",
                 permanentUrl: "/bbcswebdav/" + site + "/slides",
               },
@@ -233,6 +245,7 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           });
         const site = path.includes("/one/") ? "one" : path.includes("/parked/") ? "parked" : "two";
         const denied =
+          path.endsWith("/courses/denied") ||
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
           ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
@@ -259,8 +272,8 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
             },
           };
         return {
-          status: () => (denied ? 403 : 200),
-          ok: () => !denied,
+          status: () => (denied ? 403 : path.endsWith("/courses/offline") ? 503 : 200),
+          ok: () => !denied && !path.endsWith("/courses/offline"),
           url: () => url,
           headers: () => ({ "content-type": "application/pdf" }),
           dispose: async () => {},

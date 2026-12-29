@@ -4,3 +4,5 @@ src/config.ts
 src/run.ts
 src/schedule.ts
 src/evidence.ts
+src/ntulearn/client.ts
+src/sync/import.ts

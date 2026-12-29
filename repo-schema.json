@@ -55,7 +55,10 @@
         "skill": ".agents/skills/watchdog-ownership/SKILL.md",
         "bindings": ".agents/skills/watchdog-ownership/sources.txt",
         "suite": "test/watchdog.test.ts",
-        "controls": ["no false green across every zero-to-four-site outcome"],
+        "controls": [
+          "no false green across every zero-to-four-site outcome",
+          "locked, opened, re-locked"
+        ],
         "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"
       }
     },
@@ -86,7 +89,8 @@
           "a partial import cannot forget",
           "interrupted first publication",
           "interruption before the first payload",
-          "future roster recovery restores navigation",
+          "manual media recovery restores navigation",
+          "the daily roster separates locked",
           "a visual lesson survives interruption",
           "a retained pair can stay private"
         ],

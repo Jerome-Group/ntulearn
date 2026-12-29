@@ -1,0 +1,6 @@
+stateDiagram-v2
+  pending --> locked: membership closed
+  locked --> open: opens
+  open --> locked: relocks
+  locked --> open: reopens with revision
+  open --> open: no change

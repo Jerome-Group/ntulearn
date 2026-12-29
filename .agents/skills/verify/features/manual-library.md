@@ -8,7 +8,7 @@ Check that a completed site with intact files skips the second read.
 Repeat the pull and check `verify all`. The first revision transfers once.
 The prior edition must remain readable. A replay through the isolated
 scheduled entry point selects only the single opted-in site. When a site
-becomes readable, follow its new link from the library. Keep a local edit
+becomes readable, run a manual pull and follow its new library link. Keep a local edit
 intact if it blocks the index update. After a partial import, remove an older
 source record. Require a failed offline check and zero repeat downloads.
 Restore the record and verify reuse. Stop the writer on each side of the

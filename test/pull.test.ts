@@ -125,7 +125,7 @@ test("manual pull resumes after interruption and refusal without scheduling a si
   const scheduled = run("repeat", 0, "watchdog");
   assert.equal(scheduled.results.length, 1);
   assert.equal(scheduled.results[0].key, "AB1234-TUT");
-  assert.equal(scheduled.results[0].media.gallery, "absent");
+  assert.equal(scheduled.results[0].media, undefined);
   assert.equal(run("repeat", 0, "status").due, "complete");
 });
 
@@ -590,24 +590,71 @@ test("resuming a batch retries unread materials even when the gallery is complet
   assert.equal(site.transfers.bytes, 0);
 });
 
-test("future roster recovery restores navigation and protects local index edits", (t) => {
+test("the daily roster separates locked, empty, refused and failed sites without contacting disabled sites or media", (t) => {
+  const { run, root, entries, save, libraryRoot } = fixture(t);
+  const others = ["shut", "empty", "denied", "offline"].map((courseId) => {
+    const destination = join(libraryRoot, courseId);
+    mkdirSync(destination);
+    writeFileSync(join(destination, ".ntulearn-site"), sha256(courseId) + "\n");
+    return { courseId, key: courseId, enabled: true, destination, module: "Y1S1/AB1234" };
+  });
+  const first = entries[0]!;
+  save({ courses: [...others, { ...first, enabled: true }, entries[1]] });
+  const index = join(libraryRoot, "Recordings.html");
+  writeFileSync(index, "My index");
+  const report = join(first.destination, "recordings.json");
+  writeFileSync(report, "Retained media evidence");
+  const day = run("mixed", 1, "watchdog");
+  assert.equal(day.status, "partial");
+  assert.deepEqual(
+    day.results.map((r: { access: string }) => r.access),
+    ["locked", "empty", "refused", "error", "open"],
+  );
+  const read = (path: string) => JSON.parse(readFileSync(join(root, "runtime", path), "utf8"));
+  const log = read("logs/" + day.attemptId + ".json");
+  assert.deepEqual(log.run, read("latest.json"));
+  assert.equal(log.results[4].transfers.files, 1);
+  assert(log.results[4].transfers.bytes > 0);
+  assert.equal(day.results[4].media, undefined);
+  assert.equal(readFileSync(index, "utf8"), "My index");
+  assert.equal(readFileSync(report, "utf8"), "Retained media evidence");
+  const requests = readFileSync(join(root, "requests.txt"), "utf8");
+  assert.doesNotMatch(requests, /courses\/(?:two|shut)|ultra|player|kaltura/i);
+  assert.equal(requests.match(/courses\/offline/g)?.length, 1);
+  assert.equal(run("mixed", 1, "status").sites[0].access, "locked");
+});
+
+test("daily attachments defer a new video and never read the local recording tree", (t) => {
+  const { run, root, entries, save } = fixture(t);
+  const site = entries[0]!;
+  save({ courses: [{ ...site, enabled: true }, entries[1]] });
+  writeFileSync(join(site.destination, "Recordings"), "must not traverse");
+  const result = run("video", 0, "watchdog");
+  assert.equal(result.results[0].deferredVideos, 1);
+  assert.equal(result.results[0].counts.markdown, 1);
+  assert.equal(result.results[0].transfers.bytes, 0);
+  assert.doesNotMatch(readFileSync(join(root, "requests.txt"), "utf8"), /bbcswebdav/);
+  assert.equal(readFileSync(join(site.destination, "Recordings"), "utf8"), "must not traverse");
+});
+
+test("manual media recovery restores navigation and protects local index edits", (t) => {
   const { run, libraryRoot } = fixture(t);
   const page = join(libraryRoot, "Recordings.html");
   const key = "AB1234-TUT";
   run("refused", 1, "pull", "all");
   assert(!readFileSync(page, "utf8").includes("./two/Recordings.html"));
-  run("first", 0, "schedule-sites", key);
-  assert.equal(run("repeat", 0, "watchdog").status, "complete");
+
+  assert.equal(run("repeat", 0, "pull", key).status, "complete");
   const restored = readFileSync(page, "utf8");
   assert(restored.includes("./two/Recordings.html"));
   assert.equal(run("repeat", 0, "verify", key).sites[0].status, "complete");
   writeFileSync(page, restored + "My notes");
-  const blocked = run("repeat", 1, "watchdog");
-  assert.equal(blocked.status, "failed");
-  assert.match(blocked.issue, /edited copy/);
+  const blocked = run("repeat", 1, "pull", key);
+  assert.equal(blocked.status, "partial");
+  assert.match(blocked.index.issue, /edited copy/);
   assert.equal(readFileSync(page, "utf8"), restored + "My notes");
   renameSync(page, join(libraryRoot, "preserved.html"));
-  run("repeat", 0, "watchdog");
+  run("repeat", 0, "pull", key);
   run("repeat", 0, "verify", key);
 });
 
@@ -623,7 +670,7 @@ test("only explicit site keys can change the future roster and no roster change 
   assert(!existsSync(join(root, "requests.txt")));
   assert.equal((await loadConfig(root, file)).courses[0]!.enabled, false);
   assert.equal(run("first", 0, "watchdog").results.length, 1);
-  assert.equal(run("repeat", 0, "verify", "AB1234-TUT").sites[0].media.status, "complete");
+  assert.equal(run("repeat", 1, "verify", "AB1234-TUT").sites[0].media.status, "unchecked");
   assert.equal(run("first", 0, "status").due, "complete");
   const schedule = join(root, "runtime", "latest.json");
   const prior = readFileSync(schedule);
