@@ -213,15 +213,12 @@ async function outline(page: Page, snapshot: CourseSnapshot) {
   const content = page.locator(
     'a[data-launch-handle],button[data-analytics-id*="loadMoreButton"],[data-analytics-id*="course.outline"],[data-content-id]',
   );
-  const ready = (
-    snapshot.items.length
-      ? content
-      : content.or(
-          page
-            .locator("course-content-outline.js-student-view-empty")
-            .filter({ visible: true, hasText: "Content is on its way!" }),
-        )
-  ).first();
+  const message = "Content is on its way!";
+  const empty = page
+    .locator("course-content-outline.js-student-view-empty")
+    .filter({ visible: true, hasText: message })
+    .first();
+  const ready = (snapshot.items.length ? content : content.or(empty)).first();
   await ready.waitFor({ state: "attached", timeout: 12000 }).catch(() => {});
   const course = new URL(courseUrl(id));
   if (parseUrl(page.url())?.pathname === course.pathname.replace("/outline", "/cl/outline")) {
@@ -268,7 +265,13 @@ async function outline(page: Page, snapshot: CourseSnapshot) {
     .filter({ hasText: label, visible: true })
     .first();
   if (!(await button.isVisible())) {
-    if (!(await ready.count())) throw new Problem("Course content did not finish loading.");
+    if (
+      !(await content.count()) &&
+      (snapshot.items.length ||
+        !(await empty.isVisible()) ||
+        !(await empty.innerText({ timeout: 1500 })).includes(message))
+    )
+      throw new Problem("Course content did not finish loading.");
     return false;
   }
   await button.click({ timeout: 6000 });
