@@ -14,7 +14,12 @@ import {
   type Receipt,
   setReceipt,
 } from "../evidence.ts";
-import { CourseRefused, type openClient, SessionRequired } from "../ntulearn/client.ts";
+import {
+  CourseLocked,
+  CourseRefused,
+  type openClient,
+  SessionRequired,
+} from "../ntulearn/client.ts";
 import { LaunchFailure } from "../ntulearn/session.ts";
 import type { Attachment } from "../ntulearn/client.ts";
 import { type Candidate, plan, prepare } from "./editions.ts";
@@ -23,7 +28,17 @@ import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
 import { HISTORY, priorManifest, remember } from "./history.ts";
 
 export type Client = SiteReader & Pick<Awaited<ReturnType<typeof openClient>>, "download">;
+export type Access = "open" | "empty" | "locked" | "refused" | "login" | "error";
+
+export function failedAccess(error: unknown): Access {
+  if (error instanceof CourseLocked) return "locked";
+  if (error instanceof CourseRefused) return "refused";
+  return error instanceof SessionRequired ? "login" : "error";
+}
+
 export type SiteResult = {
+  access: Access;
+  deferredVideos?: number;
   key: string;
   status: Exclude<Receipt["status"], "running">;
   counts: Receipt["counts"];
@@ -41,6 +56,8 @@ export function reason(error: unknown) {
     return "Chrome cleanup unconfirmed. Inspect the owned browser before retrying.";
   if (error instanceof SessionRequired)
     return "Session unavailable. Check npm run login. Interactive sign-in needs the account holder.";
+  if (error instanceof CourseLocked)
+    return "Course is locked. The next scheduled check will retry.";
   if (error instanceof CourseRefused)
     return "Access refused. Check site availability and enrollment.";
   if (error instanceof Problem) return error.message;
@@ -108,11 +125,21 @@ async function courseSummary(root: string, body: string) {
   );
 }
 
+export function isVideoAttachment(file: { path: string; attachment: Attachment }) {
+  return (
+    /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv)$/i.test(file.path) ||
+    /^video\//i.test(file.attachment.mimeType ?? "")
+  );
+}
+
+class DeferredVideo extends Error {}
+
 async function copy(
   site: Site,
   client: Client,
   running: Receipt,
   signal?: AbortSignal,
+  materialsOnly = false,
 ): Promise<SiteResult> {
   const { files, unread } = await readSite(client, site.courseId);
   signal?.throwIfAborted();
@@ -131,6 +158,7 @@ async function copy(
   counts.uncopied = uncopiedPaths.length;
   await checkCourseBinding(site);
   const paths = new Map<Attachment, string>();
+  let deferredVideos = 0;
   const pending = plan(files);
   const topic = (row: (typeof pending)[number]) =>
     Number(row.file.kind === "page" && !!row.file.topic);
@@ -141,13 +169,23 @@ async function copy(
       continue;
     }
     try {
-      const item = await prepare(root, withTopicLinks(file, paths), id, collides, client.download);
+      const fetch =
+        materialsOnly && file.kind === "attachment" && isVideoAttachment(file)
+          ? async () => {
+              throw new DeferredVideo();
+            }
+          : client.download;
+      const item = await prepare(root, withTopicLinks(file, paths), id, collides, fetch);
       if (file.kind === "attachment") paths.set(file.attachment, item.entry.relativePath);
       const key = pathKey(item.entry.relativePath);
       if (claimed.has(key)) conflicts.add(key);
       claimed.add(key);
       staged.push(item);
     } catch (error) {
+      if (error instanceof DeferredVideo) {
+        deferredVideos++;
+        continue;
+      }
       issues.push(id.slice(0, 12) + " · " + reason(error));
       if (error instanceof SessionRequired) {
         needsLogin = true;
@@ -177,7 +215,10 @@ async function copy(
     else if (created) counts.downloaded++;
     else counts.skipped++;
   }
-  if (!entries.length && !issues.length && !counts.uncopied && !unread.length)
+  const empty = !entries.length && !issues.length && !counts.uncopied && !unread.length;
+  if (empty && deferredVideos)
+    issues.push("Only video attachments are pending. Check the weekly run.");
+  else if (empty)
     issues.push("No source material returned. Confirm site access and content before retrying.");
   signal?.throwIfAborted();
   counts.failures = issues.length;
@@ -204,6 +245,8 @@ async function copy(
   });
   return {
     key: site.key,
+    access: needsLogin ? "login" : empty && !deferredVideos ? "empty" : "open",
+    ...(deferredVideos && { deferredVideos }),
     status,
     counts,
     unread,
@@ -219,10 +262,11 @@ export async function importSite(
   attemptId: string,
   client: Client,
   signal?: AbortSignal,
+  materialsOnly = false,
 ): Promise<SiteResult> {
   const running = await begin(site, attemptId);
   try {
-    return await copy(site, client, running, signal);
+    return await copy(site, client, running, signal, materialsOnly);
   } catch (error) {
     const status = error instanceof CourseRefused ? "refused" : "failed";
     const verification = status === "refused" ? "skipped" : "failed";
@@ -234,6 +278,7 @@ export async function importSite(
     });
     return {
       key: site.key,
+      access: failedAccess(error),
       status,
       counts: emptyCounts(),
       verification,

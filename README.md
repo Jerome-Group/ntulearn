@@ -102,7 +102,7 @@ Repeat the same pull to resume. The producer reuses accepted frame batches
 in `Recordings/<video SHA-256>/.visual/`. A finished `Lesson.json` binds the
 Markdown, TXT and images to the video. Later title or caption changes do
 not trigger another reading. Restore damaged bytes from a verified copy.
-The scheduled path cannot start a model or speech recognition.
+The daily watchdog cannot start a model or speech recognition.
 
 ## Setup
 
@@ -146,7 +146,20 @@ Pin `entryId` in the matching digest entry with the evidence in `notes`.
 For a confirmed room capture without a class, `nonTeaching: true` keeps
 the video in the private index without creating a weekly transcript.
 
-## Future scheduling
+## Daily materials
+
+The daily watchdog checks the exact enabled course IDs. An explicit closed
+membership stays locked until a later check. An empty source list stays
+partial. Other sites continue after a refusal or provider error. A shared
+sign-in prompt stops the run. Run `ntulearn status` for the last access
+result. Compare `latest.json` with `logs/<attemptId>.json` beside `statePath`.
+
+Daily work skips gallery pages, players, known new video downloads and the
+recording index. It can verify existing attachments and fetch a file whose
+type becomes known only after download. The log counts deferred video
+attachments. The morning receipt says nothing about recording freshness.
+
+### Setup
 
 Leave the watchdog unloaded for manual use. With explicit authorization,
 `ntulearn schedule-sites AB1234,AB1234-TUT` replaces the scheduled roster
