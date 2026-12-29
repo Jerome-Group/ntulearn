@@ -25,5 +25,6 @@ index edit untouched and produce no media evidence.
 
 Replay the [weekly trace](weekly.mmd) with
 `bin/ntulearn-agent formal manual-library`. Follow the pinned recording
-snapshot after another day and a manual import. Check the actual launchd
+snapshot after another day and a manual import. Compare the running
+receipt with `weekly.due` after writer exit and after its three-hour limit. Check the actual launchd
 job separately. The mock clock covers the daily and weekly boundaries.

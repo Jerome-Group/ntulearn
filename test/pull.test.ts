@@ -1053,6 +1053,10 @@ test("weekly pins a verified edition without changing the day, including after a
   assert(!existsSync(calls));
   assert.equal(run("stop-lesson", 42, "weekly-due"), null);
   move("stop after body", "running");
+  const interrupted = run("first", 0, "status").weekly.due;
+  assert.equal(interrupted, "interrupted");
+  trace.push([state, "writer gone", interrupted]);
+  state = interrupted;
   assert.equal(readFileSync(calls, "utf8"), "read\n");
   const result = run("first", 0, "weekly-due");
   move("reuse accepted batch", "complete");
@@ -1234,6 +1238,12 @@ test("weekly contention, stale proof, damaged snapshots and offline recovery can
   const log = () => readFileSync(join(root, "requests.txt"), "utf8");
   const seen = log();
   run("first", 1, "weekly-due");
+  await locked(runtime, async () => {
+    assert.equal(run("first", 1, "status").weekly.due, "running");
+    at("2026-06-14T12:10:00.000Z");
+    assert.equal(run("first", 1, "status").weekly.due, "interrupted");
+  });
+  assert.equal(run("first", 1, "status").weekly.due, "interrupted");
   assert.equal(log(), seen);
   assert.deepEqual(readFileSync(proof), copy);
   assert.equal(run("first", 0, "weekly").status, "complete");

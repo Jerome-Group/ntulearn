@@ -210,6 +210,19 @@ async function execute(config: Config, library: string, signal: AbortSignal) {
   return { ok: run.status === "complete", attemptId, status: run.status, results, issue };
 }
 
+const weeklyTimeout = 3 * 60 * 60 * 1000;
+
+async function progress(config: Config, run: Weekly, now: Date) {
+  if (run.status !== "running") return run.status;
+  if (now.getTime() - Date.parse(run.startedAt) >= weeklyTimeout) return "interrupted";
+  try {
+    return await locked(config.directory, async () => "interrupted");
+  } catch (error) {
+    if (error instanceof Busy) return "running";
+    throw error;
+  }
+}
+
 export async function weeklyStatus(config: Config, now = new Date()) {
   if (!config.courses.some((s) => s.enabled && s.visualLessons !== false))
     return { status: "disconnected", due: "off" };
@@ -237,11 +250,6 @@ export async function weeklyStatus(config: Config, now = new Date()) {
       if (report.siteId !== row.siteId || report.status !== row.status)
         throw new Problem("Weekly recording coverage disagrees with its receipt.");
     }
-    const current = await readBounded(
-      await inside(config.directory, "weekly/latest.json"),
-      1024 * 1024,
-    );
-    if (!current?.equals(bytes)) throw new Problem("The weekly job changed. Check again.");
   }
   const valid =
     run.sites.length === config.courses.length &&
@@ -259,7 +267,12 @@ export async function weeklyStatus(config: Config, now = new Date()) {
       ? "future"
       : run.startedAt < slot("weekly", now)
         ? "missed"
-        : run.status;
+        : await progress(config, run, now);
+  const current = await readBounded(
+    await inside(config.directory, "weekly/latest.json"),
+    1024 * 1024,
+  );
+  if (!current?.equals(bytes)) throw new Problem("The weekly job changed. Check again.");
   return { ...run, due };
 }
 
@@ -272,7 +285,7 @@ export async function runWeekly(config: Config, dueOnly = false) {
   return locked(config.directory, () =>
     locked(root, () =>
       scheduled(config, "weekly", dueOnly, () => {
-        const signal = AbortSignal.timeout(3 * 60 * 60 * 1000);
+        const signal = AbortSignal.timeout(weeklyTimeout);
         return execute(config, root, signal);
       }),
     ),

@@ -217,7 +217,9 @@ user's launchd domain. Boot out just that label to pause it.
 The 05:00 daily and 20:00 Saturday jobs use `watchdog-due` and `weekly-due`.
 The additional 20-minute and 45-minute checks catch missed slots.
 A settled slot returns `not-due` without contacting campus. One unattended
-retry can recover an interrupted writer. For a shared sign-in failure, finish
+retry can recover an interrupted writer. Check `weekly.due` in
+`ntulearn status` for an abandoned run. After two interruptions in a slot,
+check the logs before starting a fresh attempt. For a sign-in failure, finish
 `ntulearn login` and retry. After checking the reason for a failed job,
 `ntulearn watchdog` or `ntulearn weekly` starts a fresh scheduled attempt.
 A manual pull cannot satisfy either job. Pulling a scheduled site manually
