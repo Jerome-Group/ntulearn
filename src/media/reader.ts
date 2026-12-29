@@ -15,11 +15,13 @@ const flags = [
   "features.memories=false",
   'web_search="disabled"',
   "project_doc_max_bytes=0",
-  'model_reasoning_effort="low"',
 ];
 const usageSchema = z.object({
   input_tokens: z.int().nonnegative(),
   output_tokens: z.int().nonnegative(),
+  cached_input_tokens: z.int().nonnegative().optional(),
+  reasoning_output_tokens: z.int().nonnegative().optional(),
+  cache_write_input_tokens: z.int().nonnegative().optional(),
 });
 
 export async function readScreens(
@@ -29,6 +31,7 @@ export async function readScreens(
   images: string[],
   input: string,
   schema: unknown,
+  effort: "low" | "medium" = "low",
 ): Promise<{ value: unknown; elapsedMs: number; usage: z.infer<typeof usageSchema> }> {
   if (!isAbsolute(executable) || !isAbsolute(directory))
     throw new Problem("Visual reader requires absolute executable and scratch paths.");
@@ -50,6 +53,7 @@ export async function readScreens(
     const args = ["exec", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check"];
     args.push("-s", "read-only", "-m", model, "--output-schema", schemaPath, "--json");
     for (const flag of flags) args.push("-c", flag);
+    args.push("-c", 'model_reasoning_effort="' + effort + '"');
     for (const image of images) args.push("-i", image);
     args.push("-");
     const started = performance.now();

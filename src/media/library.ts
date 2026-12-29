@@ -208,13 +208,13 @@ async function record(
     text = copy.toString("utf8");
     method = "Retained transcript.";
   }
-  if (text) {
+  if (text && !(reader && eligible)) {
     const checked = join(folder, "decoded");
     if ((await readBounded(checked, 100))?.toString() !== digest) {
       await decode(path);
       await publish(checked, digest);
     }
-  } else {
+  } else if (!text) {
     const result = await transcribe(library, folder, path, duration);
     if (result.issues.length) {
       if (result.text)

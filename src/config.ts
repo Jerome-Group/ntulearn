@@ -20,6 +20,7 @@ const settings = z.object({
   visualReader: z
     .object({
       executable: path.refine((v) => v.startsWith("/")),
+      reviewEffort: z.enum(["low", "medium"]).optional(),
       model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
     })
     .optional(),

@@ -90,7 +90,7 @@ process.exitCode = ${exitCode};
   await fake(events);
   const result = await read();
   assert.deepEqual(result.value, value);
-  assert.deepEqual(result.usage, { input_tokens: 17, output_tokens: 8 });
+  assert.deepEqual(result.usage, usage);
   assert(result.elapsedMs >= 0);
   await clean();
 

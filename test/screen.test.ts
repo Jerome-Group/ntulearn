@@ -46,3 +46,14 @@ test("report long blank intervals even if the whiteboard returns later", () => {
   ]);
   assert(times.length > 0);
 });
+
+test("consolidate accumulating ink, preserve a short erasure and bound time between views", () => {
+  const sheet = Buffer.alloc(160 * 90, 235).fill(30, 0, 100);
+  const added = Buffer.from(sheet).fill(50, 100, 155);
+  const changed = Buffer.from(sheet).fill(50, 300, 355);
+  const scan = scanScreens(3);
+  for (const page of [sheet, added, changed]) {
+    for (let i = 0; i < 31; i++) scan.push(page);
+  }
+  assert.deepEqual(scan.finish().times, [184.5, 277.5]);
+});
