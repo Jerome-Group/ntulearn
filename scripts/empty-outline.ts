@@ -29,6 +29,11 @@ try {
   const empty = await inspect();
   assert.deepEqual(empty, { status: "absent", total: null, cards: [], issues: [] });
   message = "Loading<span hidden>Content is on its way!</span>";
+  const pending = message;
+  message += `<script>setTimeout(() => document.body.innerHTML = '<div data-content-id="one">Slides</div>', 250)</script>`;
+  const loaded = await inspect();
+  assert.equal(loaded.status, "absent");
+  message = pending;
   const spinner = await inspect();
   assert.equal(spinner.status, "partial");
   message = "Content is on its way!";
@@ -41,6 +46,7 @@ try {
   assert.equal(conflict.status, "partial");
   checkChart("manual-library", "outline", [
     ["loading", "visible empty outline", empty.status],
+    ["loading", "content after spinner", loaded.status],
     ["loading", "hidden message", spinner.status],
     ["loading", "hidden placeholder", incomplete.status],
     ["loading", "inventory contradicts placeholder", conflict.status],

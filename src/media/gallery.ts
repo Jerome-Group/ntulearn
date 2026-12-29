@@ -213,11 +213,10 @@ async function outline(page: Page, snapshot: CourseSnapshot) {
   const content = page.locator(
     'a[data-launch-handle],button[data-analytics-id*="loadMoreButton"],[data-analytics-id*="course.outline"],[data-content-id]',
   );
-  const message = "Content is on its way!";
-  const empty = page
-    .locator("course-content-outline.js-student-view-empty")
-    .filter({ visible: true, hasText: message })
-    .first();
+  const outline = "course-content-outline.js-student-view-empty";
+  const empty = page.locator(
+    `:is(${outline}, ${outline} *):text("Content is on its way!"):visible`,
+  );
   const ready = (snapshot.items.length ? content : content.or(empty)).first();
   await ready.waitFor({ state: "attached", timeout: 12000 }).catch(() => {});
   const course = new URL(courseUrl(id));
@@ -265,13 +264,7 @@ async function outline(page: Page, snapshot: CourseSnapshot) {
     .filter({ hasText: label, visible: true })
     .first();
   if (!(await button.isVisible())) {
-    if (
-      !(await content.count()) &&
-      (snapshot.items.length ||
-        !(await empty.isVisible()) ||
-        !(await empty.innerText({ timeout: 1500 })).includes(message))
-    )
-      throw new Problem("Course content did not finish loading.");
+    if (!(await ready.count())) throw new Problem("Course content did not finish loading.");
     return false;
   }
   await button.click({ timeout: 6000 });
