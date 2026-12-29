@@ -206,14 +206,18 @@ export async function walk(frame: Frame) {
   return { total, cards: [...unique.values()], issues: [...new Set(issues)] };
 }
 
-async function outline(page: Page, id: string) {
+async function outline(page: Page, snapshot: CourseSnapshot) {
+  const id = snapshot.course.id;
   await page.goto(courseUrl(id), { waitUntil: "domcontentloaded" });
   check(page);
-  const ready = page
-    .locator(
-      'a[data-launch-handle],button[data-analytics-id*="loadMoreButton"],[data-analytics-id*="course.outline"],[data-content-id]',
-    )
-    .first();
+  const content = page.locator(
+    'a[data-launch-handle],button[data-analytics-id*="loadMoreButton"],[data-analytics-id*="course.outline"],[data-content-id]',
+  );
+  const outline = "course-content-outline.js-student-view-empty";
+  const empty = page.locator(
+    `:is(${outline}, ${outline} *):text("Content is on its way!"):visible`,
+  );
+  const ready = (snapshot.items.length ? content : content.or(empty)).first();
   await ready.waitFor({ state: "attached", timeout: 12000 }).catch(() => {});
   const course = new URL(courseUrl(id));
   if (parseUrl(page.url())?.pathname === course.pathname.replace("/outline", "/cl/outline")) {
@@ -282,7 +286,7 @@ export async function gallery(
     const prior = new Set(context.pages());
     try {
       if (url) await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-      else if (!(await outline(page, snapshot.course.id))) {
+      else if (!(await outline(page, snapshot))) {
         if (snapshot.items.some((x) => label.test(x.title)))
           issues.push("Gallery link missing from the outline.");
         else return { status: "absent", cards: [], total: null, issues: [] };

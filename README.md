@@ -66,6 +66,10 @@ invisible in the provider's metadata can escape detection.
 
 The importer reads course pages, announcements, instructor topics and
 attachments. It leaves grades, submissions and student replies alone.
+When the course lists no items and displays its empty outline, the gallery
+check reports no link. The materials check still flags a site with no sources.
+An unfinished outline stays unresolved.
+
 It checks gallery pages, course videos, embedded players and recording
 shares. It reads verified HTML attachments as text to find supported
 players. If an HTML attachment exceeds 16 MiB or cannot be parsed, the
