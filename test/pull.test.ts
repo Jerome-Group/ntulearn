@@ -55,6 +55,7 @@ function fixture(t: TestContext) {
       }),
     );
   save();
+  let clock = "2026-06-10T21:01:00.000Z";
   function run(step: string, code: number, ...args: string[]) {
     const result = spawnSync(
       process.execPath,
@@ -72,14 +73,14 @@ function fixture(t: TestContext) {
           PATH: join(root, "tools") + ":" + process.env.PATH,
           NTULEARN_CONFIG_PATH: file,
           NTULEARN_SCENARIO: step,
-          NTULEARN_CLOCK: "2026-06-10T21:01:00.000Z",
+          NTULEARN_CLOCK: clock,
         },
       },
     );
     assert.equal(result.status, code, result.stdout + result.stderr);
     return result.stdout ? JSON.parse(result.stdout) : null;
   }
-  return { save, root, file, libraryRoot, run, entries };
+  return { save, root, file, libraryRoot, run, entries, at: (now: string) => (clock = now) };
 }
 
 test("manual pull resumes after interruption and refusal without scheduling a site", async (t) => {
@@ -858,6 +859,31 @@ test("a manual pull reads manifest HTML embeds and links the new attached clip p
   assert(!existsSync(calls));
 });
 
+test("weekly matches a fresh extensionless clip to the embedded player without paying for a lesson", (t) => {
+  const { root, entries, run, save, at } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  const site = entries[0]!;
+  save({ visualReader, courses: [{ ...site, enabled: true }] });
+  for (const expected of [2, 0]) {
+    const { media, transfers } = run("attached", 0, "weekly-due").results[0];
+    assert.equal(media.embeds, 1);
+    assert.equal(media.matched, 1);
+    assert.equal(media.external, 2);
+    assert.equal(media.ready, 0);
+    assert.equal(transfers.files, expected);
+    assert.match(
+      readFileSync(join(site.destination, "Recordings.html"), "utf8"),
+      /Overview\.mp4">Video/,
+    );
+    at("2026-06-13T12:00:00.000Z");
+  }
+  assert(!existsSync(calls));
+  assert(!existsSync(join(root, "runtime", "latest.json")));
+});
+
 for (const mode of ["large", "deep"] as const) {
   test(`a ${mode} HTML attachment leaves unrelated media readable and reports partial coverage`, async (t) => {
     const { root, file, entries, run, save } = fixture(t);
@@ -990,4 +1016,227 @@ test("a supplied text file and its retained copy both take precedence over audio
   assert.equal(next.textSha256, first.textSha256);
   assert(readFileSync(next.markdownPath, "utf8").includes("> " + speech));
   assert.equal(readFileSync(calls, "utf8"), "read\n");
+});
+
+test("weekly pins a verified edition without changing the day, including after a crash or newer manual import", (t) => {
+  const { root, entries, run, save, libraryRoot } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  const first = entries[0]!;
+  save({
+    visualReader,
+    courses: [
+      { ...first, enabled: true },
+      { ...entries[1], enabled: true, visualLessons: false },
+    ],
+  });
+  const path = join(first.destination, "Week 8 Tutorial 2026-10-06");
+  writeFileSync(path + ".mp4", "first lesson");
+  writeFileSync(path + ".vtt", captions);
+  writeFileSync(join(first.destination, "Welcome.mp4"), "orientation");
+  const day = run("first", 0, "watchdog");
+  const read = (p: string) => readFileSync(join(root, "runtime", p), "utf8");
+  const snapshot = () => read("weekly/latest.json");
+  const original = read("latest.json");
+  const trace: [string, string, string][] = [];
+  let state = "idle";
+  const move = (action: string, expected: string) => {
+    const next = JSON.parse(snapshot()).status;
+    assert.equal(next, expected);
+    trace.push([state, action, next]);
+    state = next;
+  };
+  const source = readFileSync(join(first.destination, MANIFEST));
+  assert.equal(day.attemptId, JSON.parse(original).attemptId);
+  assert(!existsSync(calls));
+  assert.equal(run("stop-lesson", 42, "weekly-due"), null);
+  move("stop after body", "running");
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  const result = run("first", 0, "weekly-due");
+  move("reuse accepted batch", "complete");
+  const accepted = snapshot();
+  const weekly = JSON.parse(accepted);
+  assert.equal(weekly.attemptId, result.attemptId);
+  assert.equal(weekly.kind, "weekly");
+  assert.equal(weekly.schemaVersion, 1);
+  assert.equal(weekly.sites[0].access, "open");
+  assert.equal(weekly.sites[1].status, "disabled");
+  assert.equal(weekly.sites[1].recordingsSha256, null);
+  const dir = "weekly/" + weekly.attemptId + "/";
+  const name = dir + weekly.sites[0].siteId + ".json";
+  const pinned = read(name);
+  assert.equal(accepted, read(dir + "run.json"));
+  assert.equal(weekly.sites[0].recordingsSha256, sha256(pinned));
+  assert.equal(JSON.parse(pinned).recordings.length, 1);
+  assert.equal(read("latest.json"), original);
+  assert.deepEqual(readFileSync(join(first.destination, MANIFEST)), source);
+  assert.equal(JSON.parse(read("weekly/status.json")).sites[0].ready, 1);
+  const requests = () => readFileSync(join(root, "requests.txt"), "utf8");
+  const seen = requests();
+  assert.equal(run("first", 0, "weekly-due").status, "not-due");
+  assert.equal(requests(), seen);
+  move("same slot", "complete");
+  assert.match(readFileSync(join(libraryRoot, "Recordings.html"), "utf8"), /one\/Recordings/);
+  run("first", 0, "pull", first.key);
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  assert.equal(snapshot(), accepted);
+  const newer = run("repeat", 0, "watchdog");
+  assert.notEqual(newer.attemptId, day.attemptId);
+  assert.equal(snapshot(), accepted);
+  move("newer day and manual import", "complete");
+  assert.equal(run("locked", 1, "weekly").status, "failed");
+  assert.equal(JSON.parse(snapshot()).sites[0].access, "locked");
+  move("course relocked", "failed");
+  assert.equal(JSON.parse(read("weekly/status.json")).sites[0].lastSuccessfulAt, weekly.finishedAt);
+  assert.equal(read(name), pinned);
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  assert.equal(run("repeat", 0, "weekly").results[0].media.ready, 1);
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  move("course reopened", "complete");
+  checkChart("watchdog-ownership", "weekly", trace);
+  run("repeat", 0, "schedule-sites", "off");
+  assert.equal(run("repeat", 0, "weekly").status, "disconnected");
+});
+
+test("the daily job catches up once after startup, with a separate login state and no repeated alerts", (t) => {
+  const { run, save, entries, root } = fixture(t);
+  save({ courses: entries.map((s) => ({ ...s, enabled: true })) });
+  assert.equal(run("signin", 1, "watchdog-due").status, "failed");
+  const read = () => readFileSync(join(root, "requests.txt"), "utf8");
+  const calls = read();
+  const dashboard = JSON.parse(readFileSync(join(root, "runtime", "daily-status.json"), "utf8"));
+  assert.equal(dashboard.sites[0].access, "login");
+  assert.equal(dashboard.sites[1].access, null);
+  assert.equal(run("first", 0, "watchdog-due").status, "not-due");
+  assert.equal(calls, read());
+  assert.equal(run("first", 0, "watchdog").status, "complete");
+  assert.equal(run("first", 0, "watchdog-due").status, "not-due");
+});
+
+test("a corrected video attachment keeps the previous weekly copy and prepares only the new edition", (t) => {
+  const { root, save, run, entries, at } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  const site = entries[0]!;
+  save({ visualReader, courses: [{ ...site, enabled: true }] });
+  const report = () => JSON.parse(readFileSync(join(site.destination, "recordings.json"), "utf8"));
+  const digest = (stage: string) => sha256("movie " + stage);
+  for (const stage of ["edition", "revised-movie"]) {
+    const dir = join(site.destination, "Recordings", digest(stage));
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "Reviewed.txt"), "The triangle has base four and height three.\n");
+  }
+  assert.equal(run("edition", 0, "watchdog").results[0].deferredVideos, 1);
+  const original = run("edition", 0, "weekly-due");
+  assert.equal(original.results[0].transfers.files, 1);
+  const old = report().recordings[0];
+  assert.equal(old.videoSha256, digest("edition"));
+  const first = join(root, "runtime", "weekly", original.attemptId, sha256("one") + ".json");
+  const bytes = readFileSync(first);
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  at("2026-06-13T12:00:00.000Z");
+  assert.equal(run("revised-movie", 0, "weekly-due").results[0].transfers.files, 1);
+  assert.equal(report().recordings.length, 1);
+  const newer = report().recordings[0];
+  assert.equal(newer.videoSha256, digest("revised-movie"));
+  assert.equal(newer.purpose, "Lecture");
+  assert.equal(sha256(readFileSync(old.videoPath)), old.videoSha256);
+  assert.equal(sha256(readFileSync(old.markdownPath)), old.markdownSha256);
+  assert.deepEqual(readFileSync(first), bytes);
+  at("2026-06-20T12:00:00.000Z");
+  assert.equal(run("revised-movie", 0, "weekly-due").results[0].transfers.files, 0);
+  const next = run("revised-movie", 0, "watchdog").results[0];
+  assert.equal(next.deferredVideos, 1);
+  assert.equal(next.transfers.files, 0);
+  assert.doesNotMatch(readFileSync(join(site.destination, MANIFEST), "utf8"), /\.mp4/);
+  assert.equal(report().recordings.length, 1);
+  assert.equal(readFileSync(calls, "utf8"), "read\nread\n");
+});
+
+test("a lost reader turn consumes allowance, blocks repeated spending and resumes once the budget resets", (t) => {
+  const { root, entries, run, save, at } = fixture(t);
+  const tools = join(root, "tools");
+  mkdirSync(tools);
+  mediaFixture(tools);
+  const { visualReader, calls } = visualFixture(tools);
+  const script = readFileSync(visualReader.executable, "utf8");
+  writeFileSync(
+    visualReader.executable,
+    script.replace("for(const e of", "process.exit(1);for(const e of"),
+  );
+  const site = entries[0]!;
+  const budget = { runCalls: 1, runTokens: 60000, weekCalls: 1, weekTokens: 60000 };
+  save({
+    visualReader: { ...visualReader, budget },
+    courses: [
+      { ...site, enabled: true },
+      { ...entries[1], enabled: true },
+    ],
+  });
+  const movie = join(site.destination, "Week 8 Tutorial 2026-10-06");
+  writeFileSync(movie + ".mp4", "interrupted");
+  writeFileSync(movie + ".vtt", captions);
+  const progress = () =>
+    JSON.parse(readFileSync(join(site.destination, "recordings.json"), "utf8"));
+  const first = run("first", 1, "weekly-due");
+  assert.equal(first.status, "partial");
+  assert.equal(first.results[1].media.status, "complete");
+  assert.match(progress().errors[0], /reader unavailable/i);
+  const state = () =>
+    JSON.parse(readFileSync(join(root, "runtime", "media-usage", "2026-06-08.json"), "utf8"));
+  assert.equal(state().summary.unknown, 1);
+  assert.equal(state().summary.reservedTokens, 60000);
+  writeFileSync(visualReader.executable, script);
+  const second = run("first", 1, "pull", site.key);
+  assert.equal(second.results[0].media.ready, 0);
+  assert.match(progress().errors[0], /Deferred at batch .*weekly budget/);
+  assert.equal(run("first", 0, "watchdog").status, "complete");
+  assert.equal(readFileSync(calls, "utf8"), "read\n");
+  assert.equal(state().summary.calls, 1);
+  at("2026-06-14T16:00:00.000Z");
+  assert.equal(run("first", 0, "pull", site.key).results[0].media.ready, 1);
+  at("2026-06-20T12:00:00.000Z");
+  assert.equal(run("first", 0, "weekly-due").results[0].media.ready, 1);
+  assert.equal(readFileSync(calls, "utf8"), "read\nread\n");
+  assert.equal(state().summary.unknown, 1);
+});
+
+test("weekly contention, stale proof, damaged snapshots and offline recovery cannot invent a success", async (t) => {
+  const { run, save, root, libraryRoot, entries, at } = fixture(t);
+  const { locked } = await import("../src/run.ts");
+  save({ courses: [{ ...entries[0], enabled: true }, entries[1]] });
+  const runtime = join(root, "runtime");
+  const latest = join(runtime, "weekly/latest.json");
+  await locked(libraryRoot, async () => {
+    run("first", 75, "weekly-due");
+    assert(!existsSync(latest));
+    assert(!existsSync(join(root, "requests.txt")));
+  });
+  run("first", 0, "watchdog-due");
+  const first = run("first", 0, "weekly-due");
+  const archive = join(runtime, "weekly", first.attemptId, "run.json");
+  const proof = join(runtime, "weekly", first.attemptId, sha256("one") + ".json");
+  const copy = readFileSync(proof);
+  assert.deepEqual(readFileSync(latest), readFileSync(archive));
+  assert.equal(run("first", 0, "status").weekly.due, "complete");
+  writeFileSync(proof, "{}");
+  assert.equal(run("first", 0, "status").weekly.status, "invalid");
+  writeFileSync(proof, copy);
+  assert.equal(run("first", 0, "status").weekly.due, "complete");
+  at("2026-06-13T12:10:00.000Z");
+  assert.equal(run("first", 1, "status").weekly.due, "missed");
+  assert.equal(run("interrupted", 42, "weekly-due"), null);
+  assert.equal(run("interrupted", 42, "weekly-due"), null);
+  const log = () => readFileSync(join(root, "requests.txt"), "utf8");
+  const seen = log();
+  run("first", 1, "weekly-due");
+  assert.equal(log(), seen);
+  assert.deepEqual(readFileSync(proof), copy);
+  assert.equal(run("first", 0, "weekly").status, "complete");
+  assert.equal(run("first", 0, "weekly-due").status, "not-due");
+  assert.deepEqual(readFileSync(proof), copy);
 });

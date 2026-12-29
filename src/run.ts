@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { type Config, Problem, ready, select, type Site } from "./config.ts";
 import { common, emptyCounts, readSnapshot } from "./evidence.ts";
+import { scheduled as scheduledJob, publishOverview } from "./jobs.ts";
+import { meteredReader } from "./media/budget.ts";
 import { acquire, type MediaResult, unavailable } from "./media/acquire.ts";
 import { readReport } from "./media/library.ts";
 import { verifyPublished } from "./media/index.ts";
@@ -175,6 +177,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
     status: "running",
   };
   const results: Outcome[] = [];
+  const reader = media ? meteredReader(config, "manual", attemptId) : undefined;
   const save = async (current: string | null) => {
     if (!scheduled && media)
       await writeAtomic(
@@ -256,7 +259,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                     snapshot,
                     attemptId,
                     signal,
-                    config.visualReader,
+                    reader,
                   );
                   source.mediaDigest = sha256(JSON.stringify(await readReport(site)));
                 } else
@@ -315,11 +318,18 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
       JSON.stringify({ run, results, issue }) + "\n",
     );
     await setSchedule(config, run);
+    await publishOverview(config, "daily", run, results);
   }
   return { ok: run.status === "complete", attemptId, status: run.status, results, issue };
 }
 
-export async function runImport(config: Config, scheduled: boolean, key = "all", media = false) {
+export async function runImport(
+  config: Config,
+  scheduled: boolean,
+  key = "all",
+  media = false,
+  dueOnly = false,
+) {
   if (!scheduled) return execute(config, key, undefined, media);
   if (!config.courses.some((site) => site.enabled))
     return { ok: true, status: "disconnected", results: [], attemptId: null };
@@ -334,7 +344,8 @@ export async function runImport(config: Config, scheduled: boolean, key = "all",
       config.watchdogTimeoutMs,
     );
     try {
-      const start = () => execute(config, "all", controller.signal);
+      const start = () =>
+        scheduledJob(config, "daily", dueOnly, () => execute(config, "all", controller.signal));
       return await (config.libraryRoot ? locked(config.libraryRoot, start) : start());
     } finally {
       clearTimeout(deadline);

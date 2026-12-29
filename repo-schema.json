@@ -57,7 +57,8 @@
         "suite": "test/watchdog.test.ts",
         "controls": [
           "no false green across every zero-to-four-site outcome",
-          "locked, opened, re-locked"
+          "locked, opened, re-locked",
+          "Singapore due slots catch up"
         ],
         "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"
       }
@@ -75,7 +76,8 @@
         "test/lesson.test.ts",
         "test/screen.test.ts",
         "test/meeting.test.ts",
-        "test/text.test.ts"
+        "test/text.test.ts",
+        "test/budget.test.ts"
       ],
       "formal": {
         "skill": ".agents/skills/manual-library/SKILL.md",
@@ -92,11 +94,20 @@
           "manual media recovery restores navigation",
           "the daily roster separates locked",
           "a visual lesson survives interruption",
-          "a retained pair can stay private"
+          "a retained pair can stay private",
+          "weekly pins a verified edition",
+          "weekly contention, stale proof",
+          "a corrected video attachment",
+          "a lost reader turn consumes allowance",
+          "each reader attempt reserves",
+          "token reservation can defer",
+          "caption checks never change",
+          "a local reading must match"
         ],
         "chart": ".agents/skills/manual-library/pull.mmd",
         "recording": ".agents/skills/manual-library/recording.mmd",
-        "lesson": ".agents/skills/manual-library/lesson.mmd"
+        "lesson": ".agents/skills/manual-library/lesson.mmd",
+        "weekly": ".agents/skills/watchdog-ownership/weekly.mmd"
       }
     }
   }

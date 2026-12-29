@@ -1,7 +1,8 @@
+import type { MeteredReader } from "./budget.ts";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { Problem, type VisualReader } from "../config.ts";
+import { Problem } from "../config.ts";
 import { digest } from "../evidence.ts";
 import { inside, inspectFile, publish, readBounded, sha256 } from "../sync/files.ts";
 import {
@@ -283,7 +284,7 @@ export async function createLesson(
   duration: number,
   screen: Screen | undefined,
   text: string,
-  reader: VisualReader,
+  reader: MeteredReader,
   sound: SoundCheck[] = [],
 ) {
   const { times, samples, blank, levels, original } = await screenTimes(video, duration, screen);
@@ -343,16 +344,24 @@ export async function createLesson(
         await writeFile(path, await screenImage(video, at, screen), { flag: "wx", mode: 0o600 });
         frames.push({ path, at });
       }
-      const reading = await readBoard(
-        reader.executable,
-        temp,
-        reader.model,
-        frames,
-        nearby,
-        effort,
-      );
-      await publish(cache, JSON.stringify(reading) + "\n");
-      parts.push({ times: group, reading });
+      const call = await reader.reserve(key, effort, frames.length);
+      let accepted = false;
+      try {
+        const reading = await readBoard(
+          reader.executable,
+          temp,
+          reader.model,
+          frames,
+          nearby,
+          effort,
+          call.observe,
+        );
+        await publish(cache, JSON.stringify(reading) + "\n");
+        parts.push({ times: group, reading });
+        accepted = true;
+      } finally {
+        await call.finish(accepted);
+      }
     } finally {
       await rm(temp, { recursive: true, force: true });
     }

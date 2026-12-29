@@ -223,3 +223,20 @@ test("locked, opened, re-locked and revised sites retain every edition and retry
   assert.equal(signIn.results[0].access, "login");
   assert.equal(signIn.results[0].needsLogin, true);
 });
+
+test("Singapore due slots catch up across a missed Saturday and a sleeping morning", async () => {
+  const { slot } = await import("../src/jobs.ts");
+  const sat = "2026-12-05T12:00:00.000Z";
+  const morning = "2026-12-04T21:00:00.000Z";
+  for (let n = 0; n < 366; n++) {
+    for (const [kind, anchor, days] of [
+      ["daily", morning, 1],
+      ["weekly", sat, 7],
+    ] as const) {
+      const time = Date.parse(anchor) + Math.floor(n / days) * days * 86400000;
+      assert.equal(slot(kind, new Date(time - 1)), new Date(time - days * 86400000).toISOString());
+      assert.equal(slot(kind, new Date(time)), new Date(time).toISOString());
+      assert.equal(slot(kind, new Date(time + days * 86400000 - 1)), new Date(time).toISOString());
+    }
+  }
+});

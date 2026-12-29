@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { missing, Problem, type Site } from "../config.ts";
 import {
   checkBytes,
@@ -125,22 +125,17 @@ async function courseSummary(root: string, body: string) {
   );
 }
 
-export function isVideoAttachment(file: { path: string; attachment: Attachment }) {
-  return (
-    /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv)$/i.test(file.path) ||
-    /^video\//i.test(file.attachment.mimeType ?? "")
-  );
+const video = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv)$/i;
+function isVideoAttachment(file: { path: string; attachment: Attachment }) {
+  return video.test(file.path) || /^video\//i.test(file.attachment.mimeType ?? "");
 }
 
-class DeferredVideo extends Error {}
-
-async function copy(
+async function collect(
   site: Site,
   client: Client,
-  running: Receipt,
+  scope: "materials" | "manual" | "weekly",
   signal?: AbortSignal,
-  materialsOnly = false,
-): Promise<SiteResult> {
+) {
   const { files, unread } = await readSite(client, site.courseId);
   signal?.throwIfAborted();
   const root = site.destination;
@@ -164,28 +159,42 @@ async function copy(
     Number(row.file.kind === "page" && !!row.file.topic);
   for (const { file, id, collides } of pending.sort((a, b) => topic(a) - topic(b))) {
     signal?.throwIfAborted();
+    if (
+      scope === "weekly" &&
+      file.kind === "attachment" &&
+      !isVideoAttachment(file) &&
+      extname(file.path) &&
+      !/\.(?:html?|xhtml|vtt|srt|txt)$/i.test(file.path)
+    )
+      continue;
     if (!id) {
       issues.push("Missing or duplicate source identity. Review the site.");
       continue;
     }
+    if (scope === "materials" && file.kind === "attachment" && isVideoAttachment(file)) {
+      deferredVideos++;
+      continue;
+    }
     try {
-      const fetch =
-        materialsOnly && file.kind === "attachment" && isVideoAttachment(file)
-          ? async () => {
-              throw new DeferredVideo();
-            }
-          : client.download;
-      const item = await prepare(root, withTopicLinks(file, paths), id, collides, fetch);
+      const item = await prepare(root, withTopicLinks(file, paths), id, collides, client.download);
+      if (
+        scope === "materials" &&
+        file.kind === "attachment" &&
+        video.test(item.entry.relativePath)
+      ) {
+        if (item.record) {
+          await checkBytes(root, item.entry);
+          await remember(root, item.entry, item.record.originalPath, item.record.fingerprint);
+        }
+        deferredVideos++;
+        continue;
+      }
       if (file.kind === "attachment") paths.set(file.attachment, item.entry.relativePath);
       const key = pathKey(item.entry.relativePath);
       if (claimed.has(key)) conflicts.add(key);
       claimed.add(key);
       staged.push(item);
     } catch (error) {
-      if (error instanceof DeferredVideo) {
-        deferredVideos++;
-        continue;
-      }
       issues.push(id.slice(0, 12) + " · " + reason(error));
       if (error instanceof SessionRequired) {
         needsLogin = true;
@@ -215,6 +224,48 @@ async function copy(
     else if (created) counts.downloaded++;
     else counts.skipped++;
   }
+  return {
+    entries,
+    counts,
+    verification,
+    needsLogin,
+    unread,
+    uncopiedPaths,
+    issues,
+    deferredVideos,
+  };
+}
+
+export async function weeklySources(site: Site, client: Client, signal?: AbortSignal) {
+  const previous = (await readReceipt(site, new Date().toISOString()))?.value;
+  await priorManifest(site, previous?.schemaVersion === 2 ? previous : undefined, "before-import");
+  const result = await collect(site, client, "weekly", signal);
+  if (result.needsLogin) throw new SessionRequired();
+  if (result.verification !== "passed")
+    throw new Problem("Check weekly source bytes before preparing recordings.");
+  if (result.unread.length || result.counts.uncopied)
+    result.issues.push("Some sources could not be checked for recordings.");
+  return { entries: result.entries, issues: result.issues };
+}
+
+async function copy(
+  site: Site,
+  client: Client,
+  running: Receipt,
+  signal?: AbortSignal,
+  materialsOnly = false,
+): Promise<SiteResult> {
+  const root = site.destination;
+  const {
+    entries,
+    counts,
+    verification,
+    needsLogin,
+    unread,
+    uncopiedPaths,
+    issues,
+    deferredVideos,
+  } = await collect(site, client, materialsOnly ? "materials" : "manual", signal);
   const empty = !entries.length && !issues.length && !counts.uncopied && !unread.length;
   if (empty && deferredVideos)
     issues.push("Only video attachments are pending. Check the weekly run.");

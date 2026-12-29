@@ -48,7 +48,8 @@ export async function readBoard(
   model: string,
   frames: { path: string; at: number }[],
   captions: string,
-  effort: "low" | "medium" = "low",
+  effort: "low" | "medium",
+  observe: NonNullable<Parameters<typeof readScreens>[7]>,
 ) {
   const { input, schema } = boardRequest(frames, captions);
   const result = await readScreens(
@@ -59,6 +60,7 @@ export async function readBoard(
     input,
     schema,
     effort,
+    observe,
   );
   return {
     ...validateBoard(result.value, frames.length),

@@ -61,3 +61,10 @@ consumer receipt and complete status. Damage the PDF and require refusal.
 With Chrome installed, run `node scripts/empty-outline.ts` offline.
 Only a visible empty course with no listed items confirms an absent gallery.
 A gallery with zero entries is a separate result.
+
+Use the [weekly trace](../../watchdog-ownership/weekly.mmd) and the
+`mixed`, `outage` and `unchanged` examples in the same pair output.
+Compare the Saturday `weekly/latest.json` and the following daily
+`latest.json`. In `unchanged` only the weekly attempt prepared the
+lesson. Check the consumer after a day with zero ordinary transfers.
+Inspect the private index independently, even if the consumer is offline.

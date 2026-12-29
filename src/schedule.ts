@@ -10,8 +10,8 @@ const row = z.strictObject({
   status: z.enum(["excluded", "pending", "complete", "partial", "failed", "refused"]),
 });
 type Row = z.infer<typeof row>;
-export function outcome(sites: Row[]) {
-  const expected = sites.filter((s) => s.status !== "excluded");
+export function outcome(sites: { status: Row["status"] | "disabled" }[]) {
+  const expected = sites.filter((s) => s.status !== "excluded" && s.status !== "disabled");
   const complete = expected.filter((s) => s.status === "complete").length;
   if (!complete) return "failed";
   return complete === expected.length ? "complete" : "partial";

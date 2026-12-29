@@ -22,3 +22,8 @@ reopens. A shared login prompt stops the batch. A site refusal does not.
 The manual library suite adds an empty outline, a provider error, a missing
 video download and a disabled site. The daily pull must leave a private
 index edit untouched and produce no media evidence.
+
+Replay the [weekly trace](weekly.mmd) with
+`bin/ntulearn-agent formal manual-library`. Follow the pinned recording
+snapshot after another day and a manual import. Check the actual launchd
+job separately. The mock clock covers the daily and weekly boundaries.

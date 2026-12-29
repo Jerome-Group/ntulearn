@@ -6,12 +6,9 @@
 	<string>com.jerome-group.ntulearn.watchdog</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/absolute/path/to/node</string>
-		<string>/absolute/path/to/ntulearn/src/cli.mjs</string>
-		<string>watchdog</string>
+		<string>/absolute/path/to/bin/ntulearn</string>
+		<string>watchdog-due</string>
 	</array>
-	<key>WorkingDirectory</key>
-	<string>/absolute/path/to/ntulearn</string>
 	<key>StartCalendarInterval</key>
 	<dict>
 		<key>Hour</key>
@@ -19,6 +16,10 @@
 		<key>Minute</key>
 		<integer>0</integer>
 	</dict>
+	<key>StartInterval</key>
+	<integer>1200</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
 	<key>StandardOutPath</key>
 	<string>/absolute/path/to/ntulearn/.data/launchd-watchdog.stdout.log</string>
 	<key>StandardErrorPath</key>

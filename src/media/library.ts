@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { mkdir, readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { Problem, type Site, type VisualReader } from "../config.ts";
+import type { MeteredReader } from "./budget.ts";
+import { Problem, type Site } from "../config.ts";
 import { inside, inspectFile, publish, readBounded, sha256, writeAtomic } from "../sync/files.ts";
-import { digest } from "../evidence.ts";
-import { HISTORY } from "../sync/history.ts";
+import { type Entry, digest } from "../evidence.ts";
+import { HISTORY, history } from "../sync/history.ts";
 import { frozen, createLesson } from "./visual.ts";
 import { lessonFields } from "./lesson.ts";
 import { session, teaching } from "./session.ts";
@@ -44,6 +45,7 @@ export type Video = {
   recordedAt?: string;
   captions?: string;
   timings?: string;
+  retired?: boolean;
 };
 const reportSchema = z.object({
   siteId: digest,
@@ -90,6 +92,31 @@ export async function* localVideos(root: string, dir = ""): AsyncGenerator<Video
     if (entry.isDirectory()) yield* localVideos(root, path);
     else if (videoSuffix.test(entry.name) && entry.isFile()) yield localVideo(path);
   }
+}
+
+export async function inventoryVideos(site: Site, entries: Entry[]) {
+  const current = new Map(
+    entries
+      .filter((e) => e.kind === "attachment" && videoSuffix.test(e.relativePath))
+      .map((e) => [e.relativePath, e]),
+  );
+  const retired = new Set<string>();
+  for (const entry of current.values()) {
+    for (const prior of await history(site.destination, entry.sourceIdentity)) {
+      if (prior.sha256 !== entry.sha256) retired.add(prior.relativePath);
+    }
+  }
+  const sources: Video[] = [];
+  for await (const source of localVideos(site.destination)) {
+    const entry = current.get(source.path);
+    if (entry) {
+      const suffix =
+        " [source " + entry.sourceIdentity + " revision " + entry.sha256.slice(0, 24) + "]";
+      if (source.title.endsWith(suffix)) source.title = source.title.slice(0, -suffix.length);
+    } else if (retired.has(source.path)) source.retired = true;
+    sources.push(source);
+  }
+  return sources;
 }
 
 export async function saveText(root: string, text: string) {
@@ -151,7 +178,7 @@ async function record(
   path: string,
   digest: string,
   previous?: Recording,
-  reader?: VisualReader | "scheduled",
+  reader?: MeteredReader,
 ) {
   const folder = await inside(site.destination, join(mediaDirectory, digest));
   await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -189,7 +216,7 @@ async function record(
     );
   if (fixed) return { ...identity, notes: evidence.notes + " Visual transcript.", ...fixed };
   const eligible = teaching(site, source.title, source.context, evidence.purpose);
-  if (site.visualLessons === false || (reader && (!eligible || reader === "scheduled"))) {
+  if (site.visualLessons === false || (reader && !eligible)) {
     if (previous) return { ...previous, videoPath: path, title: source.title };
     if (!eligible) return null;
     throw new Problem("Run a manual pull for this new teaching recording.");
@@ -277,7 +304,8 @@ export async function prepareRecordings(
   sources: AsyncIterable<Video> | Iterable<Video>,
   report: Report,
   progress?: (n: number, problem?: string) => void,
-  reader?: VisualReader | "scheduled",
+  reader?: MeteredReader,
+  weekly = false,
 ) {
   const previous = await readReport(site);
   const earlier = previous ? allPairs(previous) : [];
@@ -285,19 +313,35 @@ export async function prepareRecordings(
   if (site.visualLessons === false) for (const r of earlier) held.add(r.videoSha256);
   const seen = new Set<string>();
   const standalone = new Map<string, Video>();
+  const failed = new Set<string>();
   let duplicates = 0,
     attempts = 0;
   for await (const source of sources) {
     attempts++;
+    let digest: string | undefined;
     try {
       const path = await inside(site.destination, source.path);
-      const digest = (await inspectFile(path))?.sha256;
+      digest = (await inspectFile(path))?.sha256;
       if (!digest) throw new Problem("Missing recording file.");
-      if (seen.has(digest)) {
+      if (seen.has(digest) || failed.has(digest)) {
         duplicates++;
         continue;
       }
       const prior = earlier.find((r) => r.videoSha256 === digest);
+      const override = site.recordings?.[digest];
+      if (
+        source.retired ||
+        (weekly &&
+          (override?.nonTeaching ||
+            !teaching(site, source.title, source.context, override?.purpose ?? null)))
+      ) {
+        if (prior) {
+          held.add(digest);
+          report.recordings.push(prior);
+          seen.add(digest);
+        } else standalone.set(digest, source);
+        continue;
+      }
       const item = await record(library, site, source, path, digest, prior, reader);
       if (!item) {
         if (!standalone.has(digest)) standalone.set(digest, source);
@@ -305,7 +349,7 @@ export async function prepareRecordings(
       }
       if (report.recordings.some((x) => x.id === item.id))
         throw new Problem("Ambiguous recording identity. Check edition and course.");
-      if (reader && reader !== "scheduled") {
+      if (reader) {
         if (teaching(site, item.title, source.context, item.purpose)) held.delete(digest);
         else held.add(digest);
       }
@@ -313,6 +357,7 @@ export async function prepareRecordings(
       seen.add(digest);
       progress?.(attempts);
     } catch (error) {
+      if (digest) failed.add(digest);
       const issue =
         error instanceof Problem
           ? error.message

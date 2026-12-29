@@ -14,7 +14,9 @@ mkdirSync(path, { mode: 0o700 });
 const root = realpathSync(path);
 const campus = new URL("../test/support/campus.ts", import.meta.url);
 const cli = fileURLToPath(new URL("../src/cli.mjs", import.meta.url));
-for (const edition of ["first", "revised", "future"]) {
+for (const edition of ["first", "revised", "future", "mixed", "outage", "unchanged"]) {
+  const scheduledEdition = !["first", "revised"].includes(edition);
+  let clock = scheduledEdition ? "2026-12-04T21:01:00.000Z" : "2026-12-11T21:01:00.000Z";
   const target = join(root, edition);
   const profilePath = join(target, "profile");
   const libraryRoot = join(target, "NTULearn Library");
@@ -35,7 +37,7 @@ for (const edition of ["first", "revised", "future"]) {
     });
   const fixture = mode ? visualFixture(target) : null;
   const lesson = join(courses[1]!.destination, "Week 8 Tutorial 2026-10-06");
-  if (fixture) {
+  function addLesson() {
     const film = spawnSync("ffmpeg", [
       "-v",
       "error",
@@ -61,6 +63,7 @@ for (const edition of ["first", "revised", "future"]) {
     assert.equal(film.status, 0, String(film.stderr));
     writeFileSync(lesson + ".vtt", captions);
   }
+  if (fixture && edition !== "unchanged") addLesson();
   writeFileSync(
     config,
     JSON.stringify(
@@ -83,12 +86,16 @@ for (const edition of ["first", "revised", "future"]) {
         ...process.env,
         NTULEARN_CONFIG_PATH: config,
         NTULEARN_SCENARIO: step,
-        NTULEARN_CLOCK: "2026-12-11T21:01:00.000Z",
+        NTULEARN_CLOCK: clock,
       },
       encoding: "utf8",
       timeout: 30000,
     });
-    assert.equal(child.status, 0, child.stderr + child.stdout);
+    assert.equal(
+      child.status,
+      ["locked", "signin"].includes(step) ? 1 : 0,
+      child.stderr + child.stdout,
+    );
     console.log(edition, command, child.stdout.trim());
     return JSON.parse(child.stdout);
   }
@@ -100,8 +107,8 @@ for (const edition of ["first", "revised", "future"]) {
   assert(!existsSync(join(target, "runtime", "latest.json")));
   const lessonFile = join(courses[1]!.destination, "recordings.json");
   const read = () => JSON.parse(readFileSync(lessonFile, "utf8")).recordings[0];
-  const initial = fixture ? read() : null;
-  if (fixture) {
+  let initial = fixture ? read() : null;
+  if (fixture && edition !== "unchanged") {
     assert(initial?.markdownSha256 && initial.assets.length === 1);
     writeFileSync(lesson + ".vtt", captions.replace("triangle", "blue triangle"));
     run("tutorial", "pull", "all");
@@ -119,15 +126,54 @@ for (const edition of ["first", "revised", "future"]) {
       [0, 0],
     );
   }
-  if (edition === "future") {
+  if (scheduledEdition) {
     run("tutorial", "schedule-sites", "AB1234,AB1234-TUT");
-    const scheduled = run("correction", "watchdog");
-    assert.equal(scheduled.status, "complete");
-    const status = run("correction", "status");
+    if (edition === "unchanged") {
+      run("tutorial", "watchdog");
+      if (fixture) addLesson();
+    }
+    clock = "2026-12-05T12:00:00.000Z";
+    const step =
+      edition === "mixed"
+        ? "locked"
+        : edition === "outage"
+          ? "signin"
+          : edition === "unchanged"
+            ? "tutorial"
+            : "correction";
+    const weekly = run(step, "weekly-due");
+    assert.equal(
+      weekly.status,
+      edition === "mixed" ? "partial" : edition === "outage" ? "failed" : "complete",
+    );
+    assert.equal(run("tutorial", "weekly-due").status, "not-due");
+    const weeklyPath = join(target, "runtime", "weekly", "latest.json");
+    const receipt = readFileSync(weeklyPath);
+    assert.deepEqual(
+      receipt,
+      readFileSync(join(target, "runtime", "weekly", weekly.attemptId, "run.json")),
+    );
+    if (edition === "unchanged" && fixture) {
+      initial = read();
+      assert(initial?.markdownSha256);
+    }
+    clock = "2026-12-11T21:01:00.000Z";
+    const scheduled = run(step, "watchdog-due");
+    assert.equal(scheduled.status, weekly.status);
+    if (edition === "unchanged")
+      assert.deepEqual(
+        scheduled.results.map((r: { transfers: { files: number } }) => r.transfers.files),
+        [0, 0],
+      );
+    assert.equal(run("tutorial", "watchdog-due").status, "not-due");
+    assert.deepEqual(receipt, readFileSync(weeklyPath));
+    if (edition === "outage" || edition === "mixed") continue;
+    const status = run(step, "status");
     assert.equal(status.attemptId, scheduled.attemptId);
+    assert.equal(status.weekly.attemptId, weekly.attemptId);
     assert.equal(status.due, "complete");
   }
-  run(edition === "first" ? "tutorial" : "correction", "verify", "all");
+  run(["first", "unchanged"].includes(edition) ? "tutorial" : "correction", "verify", "all");
   if (fixture) {
     assert.deepEqual(read(), initial);
     assert.equal(readFileSync(fixture.calls, "utf8"), "read\n");
@@ -137,5 +183,5 @@ for (const edition of ["first", "revised", "future"]) {
     .parse(JSON.parse(readFileSync(file, "utf8")))
     .entries.find((e) => e.kind === "attachment");
   assert(item?.relativePath.includes("Tutorial 07"));
-  assert.equal(existsSync(join(target, "runtime", "latest.json")), edition === "future");
+  assert.equal(existsSync(join(target, "runtime", "latest.json")), scheduledEdition);
 }

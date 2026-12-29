@@ -51,7 +51,8 @@ const attachmentBody = [
 ].join("\n");
 const tutorial = step === "tutorial" || step === "correction";
 const changes = step !== "first" && step !== "tutorial";
-const title = tutorial ? "Tutorial 07 Questions" : "Slides";
+const movie = step === "edition" || step === "revised-movie";
+const title = movie ? "Lecture 2026-01-05" : tutorial ? "Tutorial 07 Questions" : "Slides";
 const trace = (event: string) => appendFileSync(join(root, "requests.txt"), event + "\n");
 if (process.env.NTULEARN_CLOCK)
   mock.timers.enable({
@@ -77,7 +78,7 @@ function reply(path: string) {
   if (site === "empty")
     return path.endsWith("/empty") ? { id: site, displayName: "Empty" } : { results: [] };
   assert(site === "one" || site === "two" || site === "parked");
-  const updated = changes && site === "one";
+  const updated = changes && site === "one" && step !== "edition";
   if (path.endsWith("/" + site))
     return { id: site, displayId: site, displayName: "Example " + site };
   if (path.endsWith("/contents/ROOT/children"))
@@ -124,7 +125,7 @@ function reply(path: string) {
           contentDetail: {
             "resource/x-bb-file": {
               file: {
-                fileName: title + (step === "video" ? ".mp4" : ".pdf"),
+                fileName: title + (step === "video" || movie ? ".mp4" : ".pdf"),
                 fileId: "slides-file",
                 permanentUrl: "/bbcswebdav/" + site + "/slides",
               },
@@ -249,6 +250,14 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
           ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
+        if (movie && path.startsWith("/bbcswebdav/"))
+          return {
+            status: () => 200,
+            url: () => url,
+            headers: () => ({ "content-type": "video/mp4" }),
+            dispose: async () => {},
+            body: async () => Buffer.from("movie " + step),
+          };
         if (attached && path.startsWith("/bbcswebdav/"))
           return {
             status: () => 200,
