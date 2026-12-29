@@ -8,7 +8,15 @@ import { HISTORY } from "../sync/history.ts";
 import { frozen, createLesson } from "./visual.ts";
 import { lessonFields } from "./lesson.ts";
 import { session, teaching } from "./session.ts";
-import { decode, probe, providerText, timedWords, transcribe } from "./speech.ts";
+import {
+  type Dispute,
+  compareSpeech,
+  decode,
+  probe,
+  providerText,
+  timedWords,
+  transcribe,
+} from "./speech.ts";
 import { parseCaptions, render } from "./text.ts";
 
 export const mediaDirectory = "Recordings";
@@ -91,7 +99,7 @@ export async function saveText(root: string, text: string) {
   return { textPath: path, textSha256: digest };
 }
 
-async function captionsAt(root: string, source: Video, duration: number) {
+async function captionsAt(root: string, source: Video, duration: number, disputes: Dispute[]) {
   const stem = source.path.slice(0, -extname(source.path).length);
   const candidates = source.captions
     ? [source.captions]
@@ -108,7 +116,7 @@ async function captionsAt(root: string, source: Video, duration: number) {
         const data = await readBounded(await inside(root, source.timings), 32 * 1024 * 1024);
         if (data) {
           const input = JSON.parse(data.toString("utf8"));
-          const result = timedWords(raw, input, duration);
+          const result = timedWords(raw, input, duration, disputes);
           if (result.issues.some((issue) => issue.includes("exceed"))) {
             const subset = input.filter((item: { s: number }) => item.s < duration * 1000);
             const shorter = timedWords(
@@ -186,7 +194,8 @@ async function record(
     if (!eligible) return null;
     throw new Problem("Run a manual pull for this new teaching recording.");
   }
-  let text = await captionsAt(site.destination, source, duration);
+  const disputes: Dispute[] = [];
+  let text = await captionsAt(site.destination, source, duration, disputes);
   let method = "Provider captions.";
   const reviewed = await readBounded(await inside(folder, "Reviewed.txt"), 16 * 1024 * 1024);
   if (reviewed) {
@@ -229,6 +238,8 @@ async function record(
     throw new Problem("Recording changed during transcription.");
 
   if (reader && eligible) {
+    const sound =
+      reviewed || !disputes.length ? [] : await compareSpeech(library, folder, path, disputes);
     const lesson = await createLesson(
       folder,
       path,
@@ -237,6 +248,7 @@ async function record(
       resolved?.screen,
       text,
       reader,
+      sound,
     );
     return {
       ...identity,

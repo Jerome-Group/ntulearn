@@ -12,6 +12,7 @@ import {
   relevantCaptions,
   type CaptionCheck,
 } from "./board.ts";
+import type { SoundCheck } from "./speech.ts";
 import { checkBody, verifyLesson } from "./lesson.ts";
 import { screenImage, screenTimes, type Blank, type Screen } from "./screen.ts";
 
@@ -110,6 +111,7 @@ export function composeLesson(
   blank: Blank[] = [],
   checks: CaptionCheck[] = [],
   levels: number[] = [],
+  sound: SoundCheck[] = [],
 ) {
   const paragraphs = text.trim().split(/\n{2,}/);
   const lines: string[] = [];
@@ -130,6 +132,14 @@ export function composeLesson(
     lines.push(quote(words));
     const note = audioNote(paragraph, levels);
     if (note) lines.push(note);
+    for (const { heard, reading } of sound) {
+      if (words.includes(heard) && text.indexOf(heard) === text.lastIndexOf(heard))
+        lines.push(
+          "**Local speech check** A second transcription heard “" +
+            reading +
+            "”. Verify against playback.",
+        );
+    }
     for (const { heard, reading } of supported) {
       if (words.includes(heard))
         lines.push("**Caption check** (screen evidence, wording unverified) " + reading);
@@ -170,6 +180,7 @@ export async function saveLesson(
   blank: Blank[],
   duration: number,
   levels: number[] = [],
+  sound: SoundCheck[] = [],
 ) {
   const suggestions: CaptionCheck[] = [];
   const steps: Step[] = [];
@@ -219,7 +230,7 @@ export async function saveLesson(
   if (!text.trim()) throw new Problem("The transcript contains only cue times.");
   const textSha256 = sha256(text);
   const textPath = await inside(folder, textSha256 + ".txt");
-  const body = composeLesson(timedText, steps, blank, suggestions, levels);
+  const body = composeLesson(timedText, steps, blank, suggestions, levels, sound);
   const images = Array.from(crops.keys());
   checkBody(
     body,
@@ -273,6 +284,7 @@ export async function createLesson(
   screen: Screen | undefined,
   text: string,
   reader: VisualReader,
+  sound: SoundCheck[] = [],
 ) {
   const { times, samples, blank, levels, original } = await screenTimes(video, duration, screen);
   const parts: Part[] = [];
@@ -357,5 +369,6 @@ export async function createLesson(
     blank,
     duration,
     levels,
+    sound,
   );
 }

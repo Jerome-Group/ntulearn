@@ -147,7 +147,27 @@ const words = z
   .min(1)
   .max(250000);
 
-export function timedWords(raw: string, input: unknown, length: number) {
+export type Dispute = { at: number; phrase: string };
+export type SoundCheck = { heard: string; reading: string };
+const disputed = /\b((?:[a-zA-Z0-9]{1,32} ){5})(?:wrong|incorrect|mistaken)\b/i;
+
+export function numericConflict(phrase: string, audio: string): SoundCheck | null {
+  const match = disputed.exec(phrase);
+  if (!match) return null;
+  const prefix = match[1]!.toLowerCase();
+  const text = audio.replace(/\s+/g, " ");
+  const normalized = text.toLowerCase();
+  const at = normalized.indexOf(prefix);
+  if (at === -1 || at !== normalized.lastIndexOf(prefix)) return null;
+  const number =
+    /^(?:[+-]?\d{1,9}(?:\.\d{1,9})?|zero|one|two|three|four|five|six|seven|eight|nine|ten)(?=[.!?;,]?(?:\s|$))/i.exec(
+      text.slice(at + prefix.length),
+    );
+  if (!number) return null;
+  return { heard: match[0], reading: text.slice(at, at + prefix.length + number[0].length) };
+}
+
+export function timedWords(raw: string, input: unknown, length: number, disputes?: Dispute[]) {
   const tokens = words.parse(input);
   if (
     !Number.isFinite(length) ||
@@ -199,6 +219,11 @@ export function timedWords(raw: string, input: unknown, length: number) {
       flush();
     if (!line) start = at;
     line += (line && !/^[,.;!?]/.test(item.w) ? " " : "") + item.w;
+    if (disputes && disputes.length < 2 && /^(wrong|incorrect|mistaken)\b/i.test(item.w)) {
+      const match = disputed.exec(line);
+      if (match && !disputes.some((d) => d.phrase === match[0]))
+        disputes.push({ phrase: match[0], at });
+    }
     prior = at;
     until = Math.max(until, item.e / 1000);
   }
@@ -245,8 +270,11 @@ export async function decode(path: string, wav?: string) {
   );
 }
 
-export async function transcribe(library: string, folder: string, path: string, length: number) {
-  const evidence = await inside(folder, "small.en.json");
+async function recognize(library: string, folder: string, path: string, start?: number) {
+  const evidence = await inside(
+    folder,
+    start === undefined ? "small.en.json" : "small.en-" + start + ".json",
+  );
   let raw = await readBounded(evidence, maxSpeech);
   if (!raw) {
     const model = await inside(library, ".speech/ggml-small.en.bin");
@@ -259,7 +287,34 @@ export async function transcribe(library: string, folder: string, path: string, 
     try {
       const wav = join(temporary, "speech.wav"),
         output = join(temporary, "speech");
-      await decode(path, wav);
+      if (start === undefined) await decode(path, wav);
+      else
+        await run(
+          "ffmpeg",
+          [
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            ...localInput,
+            "-ss",
+            String(start),
+            "-i",
+            path,
+            "-t",
+            "16",
+            "-map",
+            "0:a:0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            wav,
+          ],
+          { timeout: 60000, maxBuffer: 1024 * 1024 },
+        );
       await run(
         "whisper-cli",
         [
@@ -294,6 +349,25 @@ export async function transcribe(library: string, folder: string, path: string, 
       await rm(temporary, { recursive: true, force: true });
     }
   }
-  const cues = parseSpeech(JSON.parse(raw.toString("utf8")));
-  return render(cues, length);
+  return parseSpeech(JSON.parse(raw.toString("utf8")));
+}
+
+export async function compareSpeech(
+  library: string,
+  folder: string,
+  path: string,
+  disputes: Dispute[],
+) {
+  const checks: SoundCheck[] = [];
+  for (const { at, phrase } of disputes) {
+    const start = Math.max(0, Math.round(at) - 8);
+    const cues = await recognize(library, folder, path, start);
+    const check = numericConflict(phrase, cues.map((cue) => cue.text).join(" "));
+    if (check) checks.push(check);
+  }
+  return checks;
+}
+
+export async function transcribe(library: string, folder: string, path: string, length: number) {
+  return render(await recognize(library, folder, path), length);
 }

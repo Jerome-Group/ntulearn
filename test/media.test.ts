@@ -234,3 +234,21 @@ test("a brief repetition in a long timed lecture stays in the draft without cert
     timed("Repeat this. ".repeat(120)).issues.some((i) => i.includes("Repetitive transcript")),
   );
 });
+
+test("a local reading must match the caption context and expose a real numeric conflict", async () => {
+  const { numericConflict } = await import("../src/media/speech.ts");
+  const reference = "How to prove that the result is wrong.";
+  assert.deepEqual(numericConflict(reference, "Okay. How to prove that the result is 7."), {
+    heard: "prove that the result is wrong",
+    reading: "prove that the result is 7",
+  });
+  assert.equal(numericConflict(reference, "Some other result is 7."), null);
+  assert.equal(numericConflict(reference, reference), null);
+  assert.equal(
+    numericConflict(
+      reference,
+      "How to prove that the result is wrong. How to prove that the result is 7.",
+    ),
+    null,
+  );
+});
