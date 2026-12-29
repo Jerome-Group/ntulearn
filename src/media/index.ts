@@ -2,6 +2,8 @@ import { pathToFileURL } from "node:url";
 import { basename, dirname, join, relative } from "node:path";
 import { type Config, Problem, ready, type Site } from "../config.ts";
 import { inside, readBounded, publish, sha256, writeAtomic } from "../sync/files.ts";
+import { type Check, noteChecks } from "../notes/report.ts";
+import { selected } from "../notes/sources.ts";
 import type { MediaResult } from "./acquire.ts";
 import {
   allPairs,
@@ -243,9 +245,46 @@ export async function offeringIndex(
   );
 }
 
+async function reviewLink(root: string, site: Site, report: Report, c: Check) {
+  const r = report.recordings.find(
+    (r) =>
+      r.videoSha256 === c.videoSha256 &&
+      r.markdownSha256 === c.lessonSha256 &&
+      r.textSha256 === c.textSha256,
+  );
+  const path = await inside(site.destination, c.reviewPath);
+  const review = await readBounded(path, 128 * 1024);
+  if (c.target !== site.module || !r || !review || sha256(review) !== c.reviewSha256)
+    throw new Problem(
+      "Check the local lecture comparison. Preserve edits and repeat review-notes.",
+    );
+  const lesson = await inside(site.destination, c.lessonPath);
+  const video = await inside(site.destination, relativeMediaPath(site, r.videoPath));
+  const title = /^# (.{1,80})$/m.exec(review.toString("utf8"))?.[1] ?? "Lecture notes";
+  const pages = (c.pages.length === 1 ? "Page " : "Pages ") + c.pages.join(", ");
+  return row(
+    site.key + " · " + r.title,
+    title + " · " + pages + " · PDF " + c.sourceSha256.slice(0, 8),
+    link(root, video, "Video") + link(root, lesson, "Lesson") + link(root, path, "Check"),
+  );
+}
+
+export async function verifyReviews(config: Config, site: Site, report: Report) {
+  if (!selected(config, site)) return;
+  const checks = (await noteChecks(config)).filter((c) => c.siteId === site.siteId);
+  if (!checks.length) return;
+  const root = config.libraryRoot!;
+  const nav = await readIndex(await inside(root, filename));
+  for (const c of checks)
+    if (!nav?.includes(await reviewLink(root, site, report, c)))
+      throw new Problem("Rebuild the local comparison links with review-notes.");
+}
+
 export async function libraryIndex(config: Config) {
   const root = config.libraryRoot!;
   const groups = new Map<string, string[]>();
+  const reviews: string[] = [];
+  const checks = config.lectureSources ? await noteChecks(config).catch(() => []) : [];
   for (const site of config.courses) {
     const term = relative(root, site.destination).split("/").slice(0, -1).join(" · ") || "Other";
     const rows = groups.get(term) ?? [];
@@ -256,6 +295,14 @@ export async function libraryIndex(config: Config) {
         continue;
       }
       const report = await readReport(site);
+      if (report && selected(config, site)) {
+        const visible = new Set<string>();
+        for (const c of checks.filter((c) => c.siteId === site.siteId)) {
+          const item = await reviewLink(root, site, report, c).catch(() => null);
+          if (item) visible.add(item);
+        }
+        reviews.push(...visible);
+      }
       const available =
         report && (await readBounded(await inside(site.destination, filename), 16 * 1024 * 1024));
       const info = report
@@ -279,6 +326,7 @@ export async function libraryIndex(config: Config) {
     root,
     "Recordings",
     "<p>Open a course to play its local recordings and read transcripts. Online-only entries remain listed so you can see what is missing.</p>" +
+      section("Lecture note checks", reviews) +
       [...groups]
         .sort(([a], [b]) => b.localeCompare(a))
         .map(([title, rows]) => section(title, rows))

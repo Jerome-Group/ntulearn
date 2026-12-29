@@ -33,6 +33,16 @@ const settings = z.object({
       model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
     })
     .optional(),
+  lectureSources: z
+    .strictObject({
+      feed: path.refine((p) => p.startsWith("/")),
+      modulesRoot: path.refine((p) => p.startsWith("/")),
+      siteIds: z
+        .array(z.string().regex(/^[a-f0-9]{64}$/))
+        .max(1000)
+        .refine((ids) => new Set(ids).size === ids.length),
+    })
+    .optional(),
   academicOS: z.object({ launcher: path, config: path }).optional(),
   profilePath: path.default(".data/chrome-profile"),
   statePath: path.default(".data/state.json"),
@@ -226,6 +236,7 @@ export async function loadConfig(
     root,
     configPath,
     configDigest: sha256(raw),
+    ...(input.lectureSources && { lectureSources: input.lectureSources }),
     academicOS: input.academicOS,
     visualReader: input.visualReader,
     watchdogTimeoutMs: input.watchdogTimeoutMs,

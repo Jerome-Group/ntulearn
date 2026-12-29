@@ -16,9 +16,10 @@ pull can do both and never enables a scheduled course.
 | `ntulearn pull all` | Discover sites, check every saved site including archived ones, collect materials and media, then file mapped sites if Academic OS is configured. |
 | `ntulearn pull AB1234` | Run the same import for one saved site. Use its exact key for a separate tutorial. |
 | `ntulearn retry-filing` | Check the latest finished manual pull and retry Academic OS filing from disk without opening Chrome or running speech or vision. |
+| `ntulearn review-notes` | Compare registered lecture notes with local lessons and video frames. Requires no campus session. |
 | `ntulearn status` | See the scheduled roster and the latest manual attempt, current site, transfers, gaps and filing result. |
 | `ntulearn health` | Check private profile permissions and mounted folders without opening Chrome. |
-| `ntulearn verify all` | Check receipts, file hashes, source history and local video and transcript links offline. |
+| `ntulearn verify all` | Check receipts, file hashes, source history and local video, transcript and lecture check links offline. |
 
 If Academic OS was unavailable, restore the configured launcher and run
 `ntulearn retry-filing`. Check `acquisition` and `filing.status` separately.
@@ -146,7 +147,7 @@ captions. Set all four `visualReader.budget` fields to override these limits.
 ```
 
 Manual pulls share one run allowance from 05:00 Singapore time. Weekly
-retries share one from Saturday 20:00. Both draw on the same weekly ledger
+retries share one from Saturday 20:00. These and lecture checks draw on the same weekly ledger
 from Monday 00:00. The importer reserves one call and 60,000 tokens before
 each batch. A completed turn replaces the reservation with input plus
 output. Cached input and reasoning are subsets. Unknown usage stays
@@ -230,6 +231,61 @@ Academic OS can read `ntulearn.schedulePath` and
 corresponding latest receipt after installing a compatible reader.
 Rehearse the [isolated pair](.agents/skills/verify/features/manual-library.md).
 Neither producer job invokes filing.
+
+## Check a lecture against its notes
+
+Open **Lecture note checks** in the library's `Recordings.html`. Each
+suggestion quotes a transcript fragment and gives a possible reading,
+a PDF page and a video frame time. The first time is the paragraph start.
+Play the recording to check the words. The original TXT and lesson stay
+unchanged. A later annotated PDF can add evidence to the same lecture.
+
+This optional connection needs a visual reader, FFmpeg, Poppler
+(`pdftotext` and `pdftoppm`) and Tesseract with English data on the job's
+PATH. Set `lectureSources` in the private configuration. Use absolute paths
+on the library volume and the exact site digests from the lecture folders'
+`.ntulearn-site` files. Include only enabled teaching sites with a verified
+`module`. Omit the object to disconnect. Previously saved checks stay on disk.
+
+```json
+{
+  "lectureSources": {
+    "feed": "/volume/private/Registered/lectures.json",
+    "modulesRoot": "/volume/Modules",
+    "siteIds": ["7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"]
+  }
+}
+```
+
+Academic OS registers each file first. Its [v1 feed](src/notes/sources.ts)
+identifies a PDF under the target's `10 Learning Materials/10 Lecture Materials/`
+folder. A revision or annotation references an earlier edition. The reader
+checks the site, target, file hash, frozen lesson, transcript and video.
+It matches words locally, then checks the page against the frame or, for
+sparse frames, the existing board description. Only up to five matched
+page and frame pairs and nearby text go to the reader. A common week or
+title is insufficient. A match may yield no safe correction.
+
+Run `ntulearn review-notes` for a local comparison. The existing `weekly-due`
+job also checks after a video run and on its 45-minute wake, even when the
+video slot is settled. For prompt checks on registration, add `WatchPaths`
+to that job's plist with an array containing the absolute path of the
+private feed **directory**. A file change wakes the same job. The video
+slot still controls campus access. The morning import never runs this reader.
+
+Read `notes` in `ntulearn status`. Missing registrations or recordings wait.
+Unmatched pairs and checks with no correction are counted separately.
+Inspect `note-checks/status.json` beside `statePath` for failed or deferred
+work. The [v1 result](src/notes/report.ts) in `note-checks/latest.json`
+binds the exact feed bytes to the published checks. Use only matching
+digests. Every check has its own file under `Recordings/<video hash>/Notes/`.
+Restore altered inputs or preserve edits before retrying.
+
+Checks draw on the same weekly media budget. They use at most eight
+admissions and a 200,000-token threshold per week, subject to the lower
+configured limits. Each pair can try once per 05:00 slot and twice per
+week. The first attempt uses low effort. A retry uses `reviewEffort` when
+configured. A completed comparison reuses the result on identical content.
 
 ## Verification profile
 

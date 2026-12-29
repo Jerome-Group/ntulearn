@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { loadConfig, Problem } from "./config.ts";
 import { mediaUsage } from "./media/budget.ts";
+import { reviewNotes } from "./notes/index.ts";
+import { noteStatus } from "./notes/report.ts";
 import { openClient } from "./ntulearn/client.ts";
 import { openLoginWindow } from "./ntulearn/session.ts";
 import { pull, retryFiling, scheduleSites } from "./pull.ts";
@@ -12,7 +14,7 @@ import { runWeekly, weeklyStatus } from "./weekly.ts";
 import { verify } from "./verify.ts";
 
 const usage =
-  "Use pull [key|all], status or verify [key|all]. Also available: retry-filing, login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog, weekly, watchdog-due or weekly-due.";
+  "Use pull [key|all], status or verify [key|all]. Also available: review-notes, retry-filing, login, discover, health, sync [key|all], schedule-sites key[,key]|off and watchdog, weekly, watchdog-due or weekly-due.";
 
 async function main([command, key, ...other]: string[]) {
   if (
@@ -26,6 +28,7 @@ async function main([command, key, ...other]: string[]) {
       "watchdog-due",
       "weekly",
       "weekly-due",
+      "review-notes",
       "schedule-sites",
       "pull",
       "retry-filing",
@@ -48,6 +51,9 @@ async function main([command, key, ...other]: string[]) {
         ...(config.libraryRoot && {
           manual: await progress(config),
           mediaUsage: await mediaUsage(config).catch(() => ({ status: "invalid" })),
+          ...(config.lectureSources && {
+            notes: await noteStatus(config).catch(() => ({ status: "invalid" })),
+          }),
           weekly: await weeklyStatus(config).catch(() => ({ status: "invalid" })),
         }),
       };
@@ -64,9 +70,22 @@ async function main([command, key, ...other]: string[]) {
       if (config.libraryRoot)
         throw new Problem("Use pull with a course key or all to include recordings and filing.");
       return runImport(config, false, key);
+    case "review-notes":
+      return reviewNotes(config);
     case "weekly":
-    case "weekly-due":
-      return runWeekly(config, command === "weekly-due");
+    case "weekly-due": {
+      if (!config.lectureSources) return runWeekly(config, command === "weekly-due");
+      const weekly = await runWeekly(config, command === "weekly-due").catch((error) => {
+        if (error instanceof Busy) throw error;
+        return { ok: false, status: "failed", issue: reason(error) };
+      });
+      const notes = await reviewNotes(config).catch((error) => ({
+        ok: false,
+        status: "attention",
+        issues: [reason(error)],
+      }));
+      return { ...weekly, ok: weekly.ok && notes.ok, notes };
+    }
     case "watchdog-due":
     case "watchdog": {
       const deadline = setTimeout(() => {
