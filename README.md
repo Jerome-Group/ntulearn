@@ -69,7 +69,7 @@ invisible in the provider's metadata can escape detection.
 The importer reads course pages, announcements, instructor topics and
 attachments. It leaves grades, submissions and student replies alone.
 When the course lists no items and displays its empty outline, the gallery
-check reports no link. The materials check still flags a site with no sources.
+check reports no link. A manual pull still flags a site with no sources.
 An unfinished outline stays unresolved.
 
 It checks gallery pages, course videos, embedded players and recording
@@ -177,10 +177,10 @@ the video in the private index without creating a weekly transcript.
 
 The daily watchdog checks the exact enabled course IDs. An explicit closed
 membership stays locked until a later check. A confirmed empty course with
-no prior recorded sources completes with zero materials. An empty listing
-after sources were recorded stays partial. Other sites continue after a
-refusal or provider error. A shared
-sign-in prompt stops the run. Run `ntulearn status` for the last access
+no prior recorded sources completes with zero materials, including when the
+listing contains only empty folders. An empty listing after sources were
+recorded stays partial. Other sites continue after a refusal or provider
+error. A shared sign-in prompt stops the run. Run `ntulearn status` for the last access
 result. Compare `latest.json` with `logs/<attemptId>.json` beside `statePath`.
 
 With a library, the watchdog leaves known videos, galleries, players and
