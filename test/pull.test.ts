@@ -1168,7 +1168,7 @@ test("a corrected video attachment keeps the previous weekly copy and prepares o
   assert.equal(readFileSync(calls, "utf8"), "read\nread\n");
 });
 
-test("a lost reader turn consumes allowance, blocks repeated spending and resumes once the budget resets", (t) => {
+test("a lost reader turn stays in usage and weekly resumes the same slot", (t) => {
   const { root, entries, run, save, at } = fixture(t);
   const tools = join(root, "tools");
   mkdirSync(tools);
@@ -1200,19 +1200,17 @@ test("a lost reader turn consumes allowance, blocks repeated spending and resume
   const state = () =>
     JSON.parse(readFileSync(join(root, "runtime", "media-usage", "2026-06-08.json"), "utf8"));
   assert.equal(state().summary.unknown, 1);
-  assert.equal(state().summary.reservedTokens, 60000);
+  assert.equal(state().summary.reservedTokens, 0);
+  assert.equal(state().limits, null);
   writeFileSync(visualReader.executable, script);
-  const second = run("first", 1, "pull", site.key);
-  assert.equal(second.results[0].media.ready, 0);
-  assert.match(progress().errors[0], /Deferred at batch .*weekly budget/);
+  const second = run("first", 0, "weekly");
+  assert.equal(second.results[0].media.ready, 1);
   assert.equal(run("first", 0, "watchdog").status, "complete");
-  assert.equal(readFileSync(calls, "utf8"), "read\n");
-  assert.equal(state().summary.calls, 1);
-  at("2026-06-14T16:00:00.000Z");
-  assert.equal(run("first", 0, "pull", site.key).results[0].media.ready, 1);
+  assert.equal(run("first", 0, "weekly-due").status, "not-due");
   at("2026-06-20T12:00:00.000Z");
   assert.equal(run("first", 0, "weekly-due").results[0].media.ready, 1);
   assert.equal(readFileSync(calls, "utf8"), "read\nread\n");
+  assert.equal(state().summary.calls, 2);
   assert.equal(state().summary.unknown, 1);
 });
 

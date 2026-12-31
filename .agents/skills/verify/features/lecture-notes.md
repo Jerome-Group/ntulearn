@@ -13,9 +13,9 @@ and local substitutes for campus, media, PDF, OCR and reader commands.
 3. Run `weekly-due` on a settled slot and add a registration. Require the
    same slot and no campus traffic. Read the comparison count separately
    from daily and weekly freshness. Remove the feed and reopen a saved link.
-4. Interrupt a reader and inspect its reservation. Resume in the next
-   daily slot. Check the ledger, the allowance reserved for new lectures
-   and the [bounded controls](../../lecture-notes/SKILL.md).
+4. Reject an unsupported comparison and inspect the ledger. Retry in the
+   same slot with valid evidence. Expect one more attempt and reuse on an
+   identical replay. See the [bounded controls](../../lecture-notes/SKILL.md).
 
 With authorized local media, inspect the printed page, handwritten marks,
 matching frame and audio at the cited paragraph. Check the Video, Lesson

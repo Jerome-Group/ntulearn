@@ -10,7 +10,7 @@ Use Node 24.12+, Git, a POSIX shell, `mkfifo`, and macOS `lockf` or Linux
 then `bin/ntulearn-agent doctor` and `npm run check`. The [journeys](features/README.md) isolate their own
 sites, profile and clock. Use the [manual library](features/manual-library.md) for paired examples.
 The lesson replay covers the daily and weekly jobs with FFmpeg, ffprobe and a synthetic reader. No account required.
-Use [lecture notes](features/lecture-notes.md) for late registrations, local matching and budget recovery.
+Use [lecture notes](features/lecture-notes.md) for late registrations, local matching and reader retry and reuse.
 Use the [scheduled replay](features/custody.md) for a simulated morning. Never substitute account data.
 
 Use `bin/ntulearn-agent features`, `feature NAME`, `drive NAME` or

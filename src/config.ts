@@ -10,14 +10,6 @@ const path = z
   .min(1)
   .max(4096)
   .refine((value) => !value.includes("\0"));
-export const mediaBudget = z
-  .strictObject({
-    runCalls: z.int().nonnegative().max(1000),
-    runTokens: z.int().nonnegative(),
-    weekCalls: z.int().nonnegative().max(1000),
-    weekTokens: z.int().nonnegative(),
-  })
-  .refine((b) => b.runCalls <= b.weekCalls && b.runTokens <= b.weekTokens);
 const settings = z.object({
   driveMountPath: path.optional(),
   libraryRoot: path.optional(),
@@ -28,7 +20,6 @@ const settings = z.object({
   visualReader: z
     .object({
       executable: path.refine((v) => v.startsWith("/")),
-      budget: mediaBudget.optional(),
       reviewEffort: z.enum(["low", "medium"]).optional(),
       model: z.string().regex(/^[a-z0-9][a-z0-9.-]{0,63}$/),
     })

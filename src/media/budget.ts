@@ -1,14 +1,21 @@
+import { constants } from "node:buffer";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { type Config, mediaBudget, Problem } from "../config.ts";
+import { type Config, Problem } from "../config.ts";
 import { common, count, digest, stamp } from "../evidence.ts";
 import { slot } from "../jobs.ts";
 import { inside, readBounded, sha256, writeAtomic } from "../sync/files.ts";
 import { usageSchema } from "./reader.ts";
 
-const defaults = { runCalls: 16, runTokens: 400000, weekCalls: 24, weekTokens: 600000 };
-const reservation = 60000;
+const legacyLimits = z
+  .strictObject({
+    runCalls: z.int().nonnegative().max(1000),
+    runTokens: z.int().nonnegative(),
+    weekCalls: z.int().nonnegative().max(1000),
+    weekTokens: z.int().nonnegative(),
+  })
+  .refine((b) => b.runCalls <= b.weekCalls && b.runTokens <= b.weekTokens);
 const scopeSchema = z.enum(["weekly", "manual", "notes"]);
 type Scope = z.infer<typeof scopeSchema>;
 type Settings = Pick<Config, "directory" | "visualReader">;
@@ -39,8 +46,8 @@ const ledger = z.strictObject({
   producer: z.literal("ntulearn"),
   kind: z.literal("media"),
   week: z.iso.date(),
-  limits: mediaBudget,
-  attempts: z.array(entry).max(1000),
+  limits: legacyLimits.nullable(),
+  attempts: z.array(entry),
   attemptsSha256: digest,
   summary: z.unknown(),
 });
@@ -52,27 +59,44 @@ export function budgetWeek(now: Date) {
 }
 
 function totals(items: Entry[]) {
-  const known = items.flatMap((e) => (e.usage ? [e.usage] : []));
-  const subset = (field: "cached_input_tokens" | "reasoning_output_tokens") =>
-    known.every((v) => v[field] !== undefined) ? known.reduce((n, v) => n + v[field]!, 0) : null;
-  return {
+  const summary = {
     calls: items.length,
-    unknown: items.length - known.length,
-    failures: items.filter((e) => e.state === "failed").length,
-    retries: items.filter((e) => e.retry).length,
-    input: known.reduce((n, u) => n + u.input_tokens, 0),
-    output: known.reduce((n, u) => n + u.output_tokens, 0),
-    cachedInput: subset("cached_input_tokens"),
-    reasoning: subset("reasoning_output_tokens"),
-    reservedTokens: items.reduce((n, e) => n + (e.usage ? 0 : e.reservedTokens), 0),
+    unknown: 0,
+    failures: 0,
+    retries: 0,
+    input: 0,
+    output: 0,
+    cachedInput: 0 as number | null,
+    reasoning: 0 as number | null,
+    reservedTokens: 0,
   };
+  for (const item of items) {
+    if (item.state === "failed") summary.failures++;
+    if (item.retry) summary.retries++;
+    const { usage } = item;
+    if (!usage) {
+      summary.unknown++;
+      summary.reservedTokens += item.reservedTokens;
+      continue;
+    }
+    summary.input += usage.input_tokens;
+    summary.output += usage.output_tokens;
+    summary.cachedInput =
+      summary.cachedInput === null || usage.cached_input_tokens === undefined
+        ? null
+        : summary.cachedInput + usage.cached_input_tokens;
+    summary.reasoning =
+      summary.reasoning === null || usage.reasoning_output_tokens === undefined
+        ? null
+        : summary.reasoning + usage.reasoning_output_tokens;
+  }
+  return summary;
 }
 
-async function readUsage(config: Settings, now: Date, week = budgetWeek(now)) {
-  const file = await inside(config.directory, join("media-usage", week + ".json"));
-  const limits = config.visualReader?.budget ?? defaults;
-  const raw = await readBounded(file, 2048 * 1024);
-  const attempts: Entry[] = [];
+async function readUsage(directory: string, now: Date, week = budgetWeek(now)) {
+  const file = await inside(directory, join("media-usage", week + ".json"));
+  const raw = await readBounded(file, constants.MAX_STRING_LENGTH);
+  let attempts: Entry[] = [];
   if (raw) {
     try {
       const record = ledger.parse(JSON.parse(raw.toString("utf8")));
@@ -85,7 +109,7 @@ async function readUsage(config: Settings, now: Date, week = budgetWeek(now)) {
         JSON.stringify(totals(record.attempts)) !== JSON.stringify(record.summary)
       )
         throw new Error();
-      attempts.push(...record.attempts);
+      attempts = record.attempts;
     } catch {
       throw new Problem(
         "Check the local media usage ledger before retrying. No reader call was started.",
@@ -93,34 +117,26 @@ async function readUsage(config: Settings, now: Date, week = budgetWeek(now)) {
     }
   }
   async function save() {
-    const validated = z.array(entry).max(1000).parse(attempts);
     const data = {
       schemaVersion: 1,
       producer: "ntulearn",
       kind: "media",
       week,
-      limits,
-      attempts: validated,
-      attemptsSha256: sha256(JSON.stringify(validated)),
-      summary: totals(validated),
+      limits: null,
+      attempts,
+      attemptsSha256: sha256(JSON.stringify(attempts)),
+      summary: totals(attempts),
     };
-    await mkdir(await inside(config.directory, "media-usage"), { recursive: true, mode: 0o700 });
+    await mkdir(await inside(directory, "media-usage"), { recursive: true, mode: 0o700 });
     await writeAtomic(file, JSON.stringify(data) + "\n");
   }
-  return { week, limits, attempts, save };
+  return { week, attempts, save };
 }
 
 export async function mediaUsage(config: Settings, now = new Date()) {
   if (!config.visualReader) return null;
-  const { week, limits, attempts } = await readUsage(config, now);
-  return { week, limits, ...totals(attempts) };
-}
-
-function full(items: Entry[], calls: number, tokens: number) {
-  const usage = totals(items);
-  return (
-    usage.calls >= calls || usage.input + usage.output + usage.reservedTokens + reservation > tokens
-  );
+  const { week, attempts } = await readUsage(config.directory, now);
+  return { week, limits: null, ...totals(attempts) };
 }
 
 export function meteredReader(
@@ -136,45 +152,15 @@ export function meteredReader(
     ...reader,
     async reserve(batch: string, effort: "low" | "medium", frames: number) {
       const now = clock();
-      const { week, limits, attempts, save } = await readUsage(config, now);
+      const { week, attempts, save } = await readUsage(config.directory, now);
       const started = budgetWeek(new Date(run));
-      const prior = started === week ? [] : (await readUsage(config, now, started)).attempts;
-      const history = [...prior, ...attempts];
-      const same = history.filter((item) => item.scope === scope && item.run === run);
-      if (full(attempts, limits.weekCalls, limits.weekTokens))
-        throw new Problem(
-          "Deferred at batch " +
-            batch.slice(0, 12) +
-            ". Media weekly budget for " +
-            week +
-            " is full. Resume after Monday 00:00 Singapore.",
-        );
-      if (full(same, limits.runCalls, limits.runTokens))
-        throw new Problem(
-          "Deferred at batch " +
-            batch.slice(0, 12) +
-            ". Media run budget is full. Resume on the next " +
-            scope +
-            " slot.",
-        );
-      if (scope === "notes") {
-        const notes = attempts.filter((item) => item.scope === "notes");
-        if (same.some((item) => item.batch === batch))
-          throw new Problem(
-            "Deferred at batch " +
-              batch.slice(0, 12) +
-              ". Check the previous attempt. Resume after 05:00 Singapore.",
-          );
-        const priorBatch = notes.filter((item) => item.batch === batch);
-        if (priorBatch.length >= 2 || full(notes, 8, 200000))
-          throw new Problem(
-            "Deferred at batch " +
-              batch.slice(0, 12) +
-              ". Notes allowance reached. Resume after Monday 00:00 Singapore.",
-          );
-        if (priorBatch.length) effort = reader.reviewEffort ?? effort;
-      }
-      const attempt: Entry = {
+      const seen = (e: Entry) => e.batch === batch;
+      const retry =
+        attempts.some(seen) ||
+        (started !== week && (await readUsage(config.directory, now, started)).attempts.some(seen));
+      if (scope === "notes" && attempts.some((e) => e.scope === "notes" && seen(e)))
+        effort = reader.reviewEffort ?? effort;
+      const attempt = entry.parse({
         attemptId,
         scope,
         run,
@@ -183,12 +169,12 @@ export function meteredReader(
         model: reader.model,
         effort,
         frames,
-        retry: history.some((e) => e.batch === batch),
-        reservedTokens: reservation,
+        retry,
+        reservedTokens: 0,
         state: "pending",
         elapsedMs: null,
         usage: null,
-      };
+      });
       attempts.push(attempt);
       await save();
       const start = performance.now();
@@ -200,6 +186,7 @@ export function meteredReader(
         async finish(ok: boolean) {
           attempt.elapsedMs = Math.round(performance.now() - start);
           attempt.state = ok ? "accepted" : "failed";
+          entry.parse(attempt);
           await save();
         },
       };

@@ -47,9 +47,9 @@ Run `node scripts/empty-outline.ts` with Chrome for the [outline trace](outline.
 The browser receives a synthetic page through local routing. A hidden empty
 state or a conflicting item list must leave gallery coverage partial.
 
-[Weekly trace](../watchdog-ownership/weekly.mmd) · [Budget probes](../../../test/budget.test.ts)
+[Weekly trace](../watchdog-ownership/weekly.mmd) · [Usage probes](../../../test/budget.test.ts)
 
 The weekly replay interrupts publication, retires a corrected attachment
 and damages a pinned snapshot. Compare the prior bytes after recovery.
-The budget probes cover a lost turn, a malformed ledger and the Monday
-reset. A synthetic receipt cannot measure actual model use or accuracy.
+The usage probes cover a lost turn, same-slot manual weekly retry, a
+malformed ledger, historical numeric limits and the Monday boundary. A synthetic receipt cannot measure actual model use or accuracy.
