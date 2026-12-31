@@ -36,7 +36,7 @@ const ROOT = "ROOT";
 export async function readSite(
   client: SiteReader,
   courseId: string,
-): Promise<{ files: Expected[]; unread: Unread[] }> {
+): Promise<{ files: Expected[]; unread: Unread[]; emptyListing: boolean }> {
   const { course, items, announcements, unavailable } = await client.readCourse(courseId);
   if (course.id !== courseId)
     throw new Error("NTULearn returned a different course than requested.");
@@ -136,7 +136,7 @@ export async function readSite(
   const unread: Unread[] = [];
   if (unreadAnnouncements) unread.push("announcements");
   if (unavailable.conversations) unread.push("conversations");
-  return { files, unread };
+  return { files, unread, emptyListing: items.length === 0 && announcements.length === 0 };
 }
 
 export function withTopicLinks<T extends Extract<Expected, { id: string } | { itemId: string }>>(

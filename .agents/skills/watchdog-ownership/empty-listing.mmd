@@ -1,0 +1,7 @@
+stateDiagram-v2
+  pending --> complete: empty listing
+  complete --> partial: unread feed
+  partial --> complete: empty feed recovered
+  complete --> partial: sources disappear
+  partial --> partial: empty retry
+  partial --> complete: sources return

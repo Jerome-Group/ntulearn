@@ -250,7 +250,8 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           path.endsWith("/courses/denied") ||
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
-          ((step === "unread" || step === "interrupt-unread" || step === "empty-unread") && path.endsWith("/announcements"));
+          ((step === "unread" || step === "interrupt-unread" || step === "empty-unread") &&
+            path.endsWith("/announcements"));
         if (movie && path.startsWith("/bbcswebdav/"))
           return {
             status: () => 200,

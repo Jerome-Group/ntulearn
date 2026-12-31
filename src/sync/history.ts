@@ -8,6 +8,7 @@ import {
   count,
   digest,
   type Entry,
+  legacyReceiptSchema,
   MANIFEST,
   MAX_MANIFEST,
   manifestSchema,
@@ -18,6 +19,17 @@ import {
 import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
 
 export const HISTORY = "Source editions";
+export const LEGACY_STATUS = "Legacy sync status.json";
+
+export async function hasRecordedSources(root: string) {
+  const editions = await readdir(await inside(root, HISTORY)).catch(missing);
+  if (editions?.some((id) => digest.safeParse(id).success)) return true;
+
+  const legacy = await readBounded(await inside(root, LEGACY_STATUS), 16 * 1024);
+  if (!legacy) return false;
+  const { counts } = legacyReceiptSchema.parse(JSON.parse(legacy.toString("utf8")));
+  return counts.downloaded + counts.skipped + counts.markdown > 0;
+}
 const base = {
   sourceIdentity: digest,
   originalPath: relativePath.nullable(),

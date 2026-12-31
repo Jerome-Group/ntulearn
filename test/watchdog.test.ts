@@ -244,7 +244,7 @@ test("empty daily listings complete, but disappearing sources or unread feeds st
   }
   assert.equal(latest().attemptId, first.attemptId);
   assert.equal(read("empty-course", 0, ["status"]).status, "complete");
-  assert.equal(read("empty-course", 0, ["verify"]).ok, true);
+  assert.equal(read("empty-course", 0, ["verify", "AB1234"]).ok, true);
   trace.push(["pending", "empty listing", first.results[0].status]);
 
   const unread = read("empty-unread", 1);
@@ -272,7 +272,22 @@ test("empty daily listings complete, but disappearing sources or unread feeds st
   const restored = read("first", 0);
   assert.equal(restored.results[0].counts.skipped, 1);
   trace.push([retry.results[0].status, "sources return", restored.results[0].status]);
-  checkChart("watchdog-ownership", "access", trace);
+  checkChart("watchdog-ownership", "empty-listing", trace);
+});
+
+test("a legacy receipt also blocks empty success after migration and retry", (t) => {
+  const { run, receipt, mirror } = demo(t);
+  run("empty-course", 1, ["sync", "AB1234"]);
+  const legacy = readFileSync(new URL("fixtures/import-status-v1.json", import.meta.url));
+  writeFileSync(join(mirror(), "Sync status.json"), legacy);
+  for (const now of ["2026-12-30T21:01:00.000Z", "2026-12-31T21:01:00.000Z"]) {
+    const result = JSON.parse(run("empty-course", 1, ["watchdog"], now));
+    assert.equal(result.results[0].status, "partial");
+    assert.equal(result.results[0].counts.failures, 1);
+    assert.equal(result.results[1].status, "complete");
+    assert.equal(receipt().lastSuccessfulAt, "2026-09-08T00:01:00.000Z");
+  }
+  assert.deepEqual(readFileSync(join(mirror(), "Legacy sync status.json")), legacy);
 });
 
 test("Singapore due slots catch up across a missed Saturday and a sleeping morning", async () => {

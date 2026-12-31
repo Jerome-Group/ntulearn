@@ -6,6 +6,8 @@ src/schedule.ts
 src/evidence.ts
 src/ntulearn/client.ts
 src/sync/import.ts
+src/sync/expected.ts
+src/sync/history.ts
 src/jobs.ts
 src/weekly.ts
 src/media/budget.ts

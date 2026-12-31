@@ -25,9 +25,10 @@ import type { Attachment } from "../ntulearn/client.ts";
 import { type Candidate, plan, prepare } from "./editions.ts";
 import { readSite, type SiteReader, withTopicLinks } from "./expected.ts";
 import { inside, publish, readBounded, sha256, writeAtomic } from "./files.ts";
-import { HISTORY, priorManifest, remember } from "./history.ts";
+import { HISTORY, hasRecordedSources, LEGACY_STATUS, priorManifest, remember } from "./history.ts";
 
 export type Client = SiteReader & Pick<Awaited<ReturnType<typeof openClient>>, "download">;
+type ImportScope = "manual" | "scheduled" | "scheduled-materials";
 export type Access = "open" | "empty" | "locked" | "refused" | "login" | "error";
 
 export function failedAccess(error: unknown): Access {
@@ -84,7 +85,7 @@ async function begin(site: Site, attemptId: string) {
     "before-import",
   );
   if (last && previous?.schemaVersion === 1) {
-    await publish(await inside(site.destination, "Legacy sync status.json"), last.bytes);
+    await publish(await inside(site.destination, LEGACY_STATUS), last.bytes);
   }
   if (
     previous?.schemaVersion === 2 &&
@@ -133,10 +134,10 @@ function isVideoAttachment(file: { path: string; attachment: Attachment }) {
 async function collect(
   site: Site,
   client: Client,
-  scope: "materials" | "manual" | "weekly",
+  scope: ImportScope | "weekly",
   signal?: AbortSignal,
 ) {
-  const { files, unread } = await readSite(client, site.courseId);
+  const { files, unread, emptyListing } = await readSite(client, site.courseId);
   signal?.throwIfAborted();
   const root = site.destination;
   const issues: string[] = [];
@@ -171,14 +172,14 @@ async function collect(
       issues.push("Missing or duplicate source identity. Review the site.");
       continue;
     }
-    if (scope === "materials" && file.kind === "attachment" && isVideoAttachment(file)) {
+    if (scope === "scheduled-materials" && file.kind === "attachment" && isVideoAttachment(file)) {
       deferredVideos++;
       continue;
     }
     try {
       const item = await prepare(root, withTopicLinks(file, paths), id, collides, client.download);
       if (
-        scope === "materials" &&
+        scope === "scheduled-materials" &&
         file.kind === "attachment" &&
         video.test(item.entry.relativePath)
       ) {
@@ -233,6 +234,7 @@ async function collect(
     uncopiedPaths,
     issues,
     deferredVideos,
+    emptyListing,
   };
 }
 
@@ -252,8 +254,8 @@ async function copy(
   site: Site,
   client: Client,
   running: Receipt,
-  signal?: AbortSignal,
-  materialsOnly = false,
+  signal: AbortSignal | undefined,
+  scope: ImportScope,
 ): Promise<SiteResult> {
   const root = site.destination;
   const {
@@ -265,12 +267,17 @@ async function copy(
     uncopiedPaths,
     issues,
     deferredVideos,
-  } = await collect(site, client, materialsOnly ? "materials" : "manual", signal);
+    emptyListing,
+  } = await collect(site, client, scope, signal);
   const empty = !entries.length && !issues.length && !counts.uncopied && !unread.length;
   if (empty && deferredVideos)
     issues.push("Only video attachments are pending. Check the weekly run.");
-  else if (empty)
-    issues.push("No source material returned. Confirm site access and content before retrying.");
+  else if (empty) {
+    if (scope === "manual" || !emptyListing)
+      issues.push("No source material returned. Confirm site access and content before retrying.");
+    else if (await hasRecordedSources(root))
+      issues.push("Previously recorded source material is missing from the current listing.");
+  }
   signal?.throwIfAborted();
   counts.failures = issues.length;
   const manifest = manifestSchema.parse({
@@ -313,11 +320,11 @@ export async function importSite(
   attemptId: string,
   client: Client,
   signal?: AbortSignal,
-  materialsOnly = false,
+  scope: ImportScope = "manual",
 ): Promise<SiteResult> {
   const running = await begin(site, attemptId);
   try {
-    return await copy(site, client, running, signal, materialsOnly);
+    return await copy(site, client, running, signal, scope);
   } catch (error) {
     const status = error instanceof CourseRefused ? "refused" : "failed";
     const verification = status === "refused" ? "skipped" : "failed";
