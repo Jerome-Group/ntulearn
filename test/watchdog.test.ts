@@ -293,6 +293,20 @@ test("a legacy receipt also blocks empty success after migration and retry", (t)
   assert.deepEqual(readFileSync(join(mirror(), "Legacy sync status.json")), legacy);
 });
 
+test("a legacy course-summary count alone permits verified empty daily success", (t) => {
+  const { run, receipt, manifest, mirror } = demo(t);
+  run("empty-course", 1, ["sync", "AB1234"]);
+  const legacy = JSON.parse(
+    readFileSync(new URL("fixtures/import-status-v1.json", import.meta.url), "utf8"),
+  );
+  legacy.counts = { downloaded: 0, skipped: 0, markdown: 1, uncopied: 0, failures: 0 };
+  writeFileSync(join(mirror(), "Sync status.json"), JSON.stringify(legacy));
+  const daily = JSON.parse(run("empty-course", 0, ["watchdog"], "2026-12-30T21:01:00.000Z"));
+  assert.equal(daily.results[0].access, "empty");
+  assert.equal(receipt().status, "complete");
+  assert.deepEqual(manifest().entries, []);
+});
+
 test("Singapore due slots catch up across a missed Saturday and a sleeping morning", async () => {
   const { slot } = await import("../src/jobs.ts");
   const sat = "2026-12-05T12:00:00.000Z";

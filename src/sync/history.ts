@@ -28,7 +28,8 @@ export async function hasRecordedSources(root: string) {
   const legacy = await readBounded(await inside(root, LEGACY_STATUS), 16 * 1024);
   if (!legacy) return false;
   const { counts } = legacyReceiptSchema.parse(JSON.parse(legacy.toString("utf8")));
-  return counts.downloaded + counts.skipped + counts.markdown > 0;
+  const legacyCourseSummaryCount = 1;
+  return counts.downloaded + counts.skipped > 0 || counts.markdown > legacyCourseSummaryCount;
 }
 const base = {
   sourceIdentity: digest,
