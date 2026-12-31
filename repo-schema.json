@@ -58,6 +58,7 @@
         "controls": [
           "no false green across every zero-to-four-site outcome",
           "locked, opened, re-locked",
+          "empty daily listings complete, but disappearing sources or unread feeds stay partial",
           "Singapore due slots catch up"
         ],
         "chart": ".agents/skills/watchdog-ownership/watchdog.mmd"

@@ -246,7 +246,7 @@ async function execute(config: Config, key: string, signal?: AbortSignal, media 
                   },
                 },
                 signal,
-                scheduled && !!config.libraryRoot,
+                scheduled ? (config.libraryRoot ? "scheduled-materials" : "scheduled") : "manual",
               );
               source.transfers = transfers;
               if (scheduled || !config.libraryRoot) return source;

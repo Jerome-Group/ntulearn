@@ -614,6 +614,13 @@ test("the daily roster separates locked, empty, refused and failed sites without
   const read = (path: string) => JSON.parse(readFileSync(join(root, "runtime", path), "utf8"));
   const log = read("logs/" + day.attemptId + ".json");
   assert.deepEqual(log.run, read("latest.json"));
+  assert.equal(log.results[1].status, "complete");
+  assert.equal(log.results[1].counts.failures, 0);
+  assert.deepEqual(
+    manifestSchema.parse(JSON.parse(readFileSync(join(others[1]!.destination, MANIFEST), "utf8")))
+      .entries,
+    [],
+  );
   assert.equal(log.results[4].transfers.files, 1);
   assert(log.results[4].transfers.bytes > 0);
   assert.equal(day.results[4].media, undefined);

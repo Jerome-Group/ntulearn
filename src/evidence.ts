@@ -60,7 +60,6 @@ export const receiptSchema = z
       return (
         r.finishedAt &&
         r.lastSuccessfulAt === r.finishedAt &&
-        r.counts.downloaded + r.counts.skipped + r.counts.markdown > 0 &&
         !gaps &&
         r.verification === "passed" &&
         r.manifestSha256
@@ -79,7 +78,7 @@ export const receiptSchema = z
     );
   }, "Invalid receipt transition");
 export type Receipt = z.infer<typeof receiptSchema>;
-const legacy = z
+export const legacyReceiptSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     producer: z.literal("ntulearn"),
@@ -102,7 +101,7 @@ const legacy = z
         ? r.lastSuccessfulAt === r.finishedAt && !r.counts.failures && !r.unread.length
         : !r.lastSuccessfulAt || r.lastSuccessfulAt <= r.startedAt),
   );
-const receipt = z.union([receiptSchema, legacy]);
+const receipt = z.union([receiptSchema, legacyReceiptSchema]);
 
 export function pathKey(path: string) {
   return path.normalize("NFKC").toLowerCase();

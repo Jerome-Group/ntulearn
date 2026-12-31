@@ -224,6 +224,89 @@ test("locked, opened, re-locked and revised sites retain every edition and retry
   assert.equal(signIn.results[0].needsLogin, true);
 });
 
+test("empty daily listings complete, but disappearing sources or unread feeds stay partial", (t) => {
+  const { run, receipt, manifest, latest, mirror } = demo(t);
+  const trace: [string, string, string][] = [];
+  const read = (step: string, code: number, args?: string[]) => JSON.parse(run(step, code, args));
+
+  const manual = read("empty-course", 1, ["sync", "AB1234"]);
+  assert.equal(manual.results[0].status, "partial");
+  const first = read("empty-course", 0);
+  assert.equal(first.status, "complete");
+  for (const [n, result] of first.results.entries()) {
+    assert.equal(result.access, "empty");
+    assert.equal(result.status, "complete");
+    assert.equal(result.counts.failures, 0);
+    assert.equal(receipt(n).attemptId, first.attemptId);
+    assert.equal(receipt(n).verification, "passed");
+    assert.deepEqual(Object.values(receipt(n).counts), [0, 0, 0, 0, 0]);
+    assert.deepEqual(manifest(n).entries, []);
+  }
+  assert.equal(latest().attemptId, first.attemptId);
+  assert.equal(read("empty-course", 0, ["status"]).status, "complete");
+  assert.equal(read("empty-course", 0, ["verify", "AB1234"]).ok, true);
+  trace.push(["pending", "empty listing", first.results[0].status]);
+
+  const unread = read("empty-unread", 1);
+  assert.equal(unread.results[0].status, "partial");
+  assert.deepEqual(unread.results[0].unread, ["announcements"]);
+  trace.push([first.results[0].status, "unread feed", unread.results[0].status]);
+  const recovered = read("empty-folders", 0);
+  assert.equal(recovered.results[0].access, "empty");
+  assert.deepEqual(manifest().entries, []);
+  trace.push([unread.results[0].status, "empty feed recovered", recovered.results[0].status]);
+
+  const populated = read("first", 0);
+  assert.equal(populated.results[0].access, "open");
+  const previous = receipt().lastSuccessfulAt;
+  const pdf = manifest().entries.find((entry) => entry.kind === "attachment")!;
+  const contents = readFileSync(join(mirror(), pdf.relativePath));
+  const gone = read("empty-course", 1);
+  assert.equal(gone.results[0].status, "partial");
+  assert.equal(gone.results[0].access, "open");
+  assert.equal(gone.results[0].counts.failures, 1);
+  trace.push([populated.results[0].status, "sources disappear", gone.results[0].status]);
+  const retry = read("empty-course", 1);
+  assert.equal(retry.results[0].status, "partial");
+  assert.equal(retry.results[0].access, "open");
+  assert.equal(receipt().lastSuccessfulAt, previous);
+  assert.deepEqual(readFileSync(join(mirror(), pdf.relativePath)), contents);
+  trace.push([gone.results[0].status, "empty retry", retry.results[0].status]);
+  const restored = read("first", 0);
+  assert.equal(restored.results[0].counts.skipped, 1);
+  trace.push([retry.results[0].status, "sources return", restored.results[0].status]);
+  checkChart("watchdog-ownership", "empty-listing", trace);
+});
+
+test("a legacy receipt also blocks empty success after migration and retry", (t) => {
+  const { run, receipt, mirror } = demo(t);
+  run("empty-course", 1, ["sync", "AB1234"]);
+  const legacy = readFileSync(new URL("fixtures/import-status-v1.json", import.meta.url));
+  writeFileSync(join(mirror(), "Sync status.json"), legacy);
+  for (const now of ["2026-12-30T21:01:00.000Z", "2026-12-31T21:01:00.000Z"]) {
+    const result = JSON.parse(run("empty-course", 1, ["watchdog"], now));
+    assert.equal(result.results[0].status, "partial");
+    assert.equal(result.results[0].counts.failures, 1);
+    assert.equal(result.results[1].status, "complete");
+    assert.equal(receipt().lastSuccessfulAt, "2026-09-08T00:01:00.000Z");
+  }
+  assert.deepEqual(readFileSync(join(mirror(), "Legacy sync status.json")), legacy);
+});
+
+test("a legacy course-summary count alone permits verified empty daily success", (t) => {
+  const { run, receipt, manifest, mirror } = demo(t);
+  run("empty-course", 1, ["sync", "AB1234"]);
+  const legacy = JSON.parse(
+    readFileSync(new URL("fixtures/import-status-v1.json", import.meta.url), "utf8"),
+  );
+  legacy.counts = { downloaded: 0, skipped: 0, markdown: 1, uncopied: 0, failures: 0 };
+  writeFileSync(join(mirror(), "Sync status.json"), JSON.stringify(legacy));
+  const daily = JSON.parse(run("empty-course", 0, ["watchdog"], "2026-12-30T21:01:00.000Z"));
+  assert.equal(daily.results[0].access, "empty");
+  assert.equal(receipt().status, "complete");
+  assert.deepEqual(manifest().entries, []);
+});
+
 test("Singapore due slots catch up across a missed Saturday and a sleeping morning", async () => {
   const { slot } = await import("../src/jobs.ts");
   const sat = "2026-12-05T12:00:00.000Z";
