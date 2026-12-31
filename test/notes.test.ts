@@ -314,20 +314,24 @@ test("week or topic alone never buys a comparison, and a private clip is ineligi
   assert.equal(f.count(), 1);
 });
 
-test("unsupported transcript wording stays out and the same slot cannot pay twice", (t) => {
+test("unsupported transcript wording stays out, then valid notes retry in the same slot", (t) => {
   const f = fixture(t);
   f.lesson();
   f.send(f.a);
   f.readerOutput("invented phrase");
-  f.run("review-notes", 1);
+  const rejected = f.run("review-notes", 1);
   assert.equal(f.count(), 1);
   assert.deepEqual(read(f.out).checks, []);
   f.readerOutput();
-  f.run("review-notes", 1);
-  assert.equal(f.count(), 1);
-  f.run("review-notes", 0, "2026-12-30T00:00:00.000Z");
+  const accepted = f.run("review-notes", 0);
+  const cached = f.run("review-notes", 0);
   assert.equal(f.count(), 2);
   assert.equal(read(f.out).checks.length, 1);
+  checkChart("lecture-notes", "retry", [
+    ["unchecked", "unsupported wording", rejected.status],
+    [rejected.status, "valid same-slot retry", accepted.status],
+    [accepted.status, "cached replay", cached.status],
+  ]);
 });
 
 test("a settled weekly slot still accepts a late source with no campus or schedule write", async (t) => {
@@ -496,7 +500,7 @@ test("similar vocabulary from a different slide cannot buy a reader call", (t) =
   assert.equal(supported(lecture, "", ""), false);
 });
 
-test("an interrupted note has one stronger retry at the next slot and shares the media ceiling", async (t) => {
+test("note retries reuse review effort and keep accounting across scopes", async (t) => {
   const f = fixture(t);
   const config = await loadConfig(f.root, f.file);
   const start = "2026-12-29T00:00:00Z";
@@ -505,8 +509,7 @@ test("an interrupted note has one stronger retry at the next slot and shares the
     meteredReader(config, scope, randomUUID(), () => new Date(date))!;
   const batch = sha256("one");
   await reader(start).reserve(batch, "low", 2);
-  await assert.rejects(reader(start).reserve(batch, "low", 2), /05:00/);
-  const next = await reader(end).reserve(batch, "low", 2);
+  const next = await reader(start).reserve(batch, "low", 2);
   next.observe({ input_tokens: 5000, output_tokens: 1000 });
   await next.finish(false);
   const ledger = read(join(f.directory, "media-usage/2026-12-28.json"));
@@ -514,19 +517,20 @@ test("an interrupted note has one stronger retry at the next slot and shares the
     ledger.attempts.map((a: { effort: string }) => a.effort),
     ["low", "medium"],
   );
-  await assert.rejects(reader("2026-12-31T00:00:00Z").reserve(batch, "low", 2), /Monday/);
+  await reader(end).reserve(batch, "low", 2);
   await reader(end).reserve(sha256("two"), "low", 2);
   const manual = await reader(end, "manual").reserve(sha256("manual"), "low", 1);
   manual.observe({ input_tokens: 500, output_tokens: 10 });
   await manual.finish(true);
   await reader(end, "weekly").reserve(sha256("weekly"), "low", 1);
-  assert.equal((await mediaUsage(config, new Date(end)))?.calls, 5);
+  assert.equal((await mediaUsage(config, new Date(end)))?.calls, 6);
   for (let i = 0; i < 5; i++) {
     const m = await reader(end).reserve(sha256("other" + i), "low", 2);
     m.observe({ input_tokens: 10, output_tokens: 10 });
     await m.finish(true);
   }
-  await assert.rejects(reader(end).reserve(sha256("excess"), "low", 2), /Monday/);
+  await reader(end).reserve(sha256("excess"), "low", 2);
+  assert.equal((await mediaUsage(config, new Date(end)))?.calls, 12);
   await reader("2027-01-04T01:00:00Z").reserve(batch, "low", 2);
 });
 

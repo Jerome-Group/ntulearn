@@ -138,25 +138,20 @@ Use an absolute `executable` path to a signed-in Codex CLI and a vision-capable
 app tools. Keep study material within the approved account. Without a
 visual reader, eligible recordings can still produce plain text.
 
-The model receives images and text. Effort defaults to `low`. Set
-`visualReader.reviewEffort` to `medium` for batches containing doubtful
-captions. Set all four `visualReader.budget` fields to override these limits.
+The model receives images and text in bounded batches. Effort defaults to
+`low`. Set `visualReader.reviewEffort` to `medium` for batches with doubtful
+captions.
 
-```json
-{ "runCalls": 16, "runTokens": 400000, "weekCalls": 24, "weekTokens": 600000 }
-```
-
-Manual pulls share one run allowance from 05:00 Singapore time. Weekly
-retries share one from Saturday 20:00. These and lecture checks draw on the same weekly ledger
-from Monday 00:00. The importer reserves one call and 60,000 tokens before
-each batch. A completed turn replaces the reservation with input plus
-output. Cached input and reasoning are subsets. Unknown usage stays
-reserved. These are admission checks. A turn can report more than its
-reservation because the CLI only reports totals after the call.
+The importer records each reader attempt and its reported token counts.
 Check `mediaUsage` in `ntulearn status` and `media-usage/<Monday>.json`
-beside `statePath`. Deferred batches appear in `recordings.json`. A later
-pull resumes from the last accepted batch. Lower the limits to pause new
-reader calls without stopping file imports.
+beside `statePath`. The ledger groups manual, weekly and lecture-note
+attempts by Singapore week. An interrupted turn can have unknown usage.
+Older `visualReader.budget` settings are ignored. New ledger writes use
+`limits: null`. Earlier ledgers with numeric limits still load.
+
+A later pull or an explicit `ntulearn weekly` resumes missing readings
+and reuses the accepted batches. To pause new visual reader calls, remove
+the optional `visualReader` setting.
 
 Before the first reading, a verified `Reviewed.txt` in
 `Recordings/<video SHA-256>/` can supply corrected speech.
@@ -283,11 +278,10 @@ binds the exact feed bytes to the published checks. Use only matching
 digests. Every check has its own file under `Recordings/<video hash>/Notes/`.
 Restore altered inputs or preserve edits before retrying.
 
-Checks draw on the same weekly media budget. They use at most eight
-admissions and a 200,000-token threshold per week, subject to the lower
-configured limits. Each pair can try once per 05:00 slot and twice per
-week. The first attempt uses low effort. A retry uses `reviewEffort` when
-configured. A completed comparison reuses the result on identical content.
+Checks share the media usage ledger. The first attempt uses low effort.
+A retry uses `reviewEffort` when configured. A completed comparison reuses
+the result on identical content. Retry an incomplete comparison with
+`ntulearn review-notes` in the same slot.
 
 ## Verification profile
 

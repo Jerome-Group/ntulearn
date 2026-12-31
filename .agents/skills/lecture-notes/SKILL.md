@@ -16,7 +16,10 @@ the child. Duplicates and cycles must fail closed. The CLI controls change
 a PDF, timing evidence and a review in place. Each must prevent publication
 of the affected check and preserve the edited bytes. Restore exact inputs
 and require reuse. A fabricated quotation must fail independently of the
-match score. A concurrent slot owner must prevent a second reader.
+match score. A concurrent slot owner must prevent a second reader. Recheck the
+[retry trace](retry.mmd) after an unsupported output. Accept a valid retry
+in the same slot, then reuse the accepted comparison.
+Check that attempts in the shared ledger can exceed the earlier threshold.
 
 The native checks cover one lecture and a bounded retry history. They
 substitute local tools and the account. Check real imports, playback,

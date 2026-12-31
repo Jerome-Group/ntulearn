@@ -99,9 +99,9 @@
           "weekly pins a verified edition",
           "weekly contention, stale proof",
           "a corrected video attachment",
-          "a lost reader turn consumes allowance",
-          "each reader attempt reserves",
-          "token reservation can defer",
+          "a lost reader turn stays in usage",
+          "each reader attempt is logged",
+          "recording another call can exceed",
           "caption checks never change",
           "a local reading must match"
         ],
@@ -128,7 +128,7 @@
           "an edited transcript, media",
           "all two-edition registrations",
           "similar vocabulary",
-          "an interrupted note",
+          "note retries reuse",
           "an abstention is reusable",
           "invented pages, ambiguous excerpts"
         ],
