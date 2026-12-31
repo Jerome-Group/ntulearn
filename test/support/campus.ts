@@ -93,6 +93,7 @@ function reply(path: string) {
         },
       ],
     };
+  if (step === "empty-folders") return { results: [] };
   if (attached && path.endsWith("/contents/folder/children"))
     return {
       results: [...(limitedAttachment ? ["Packed.html"] : []), "Overview.html", "Overview"].map(

@@ -12,7 +12,8 @@ Read the attempt log under `logs/<attemptId>.json` next to `latest.json`.
 Match its `run` to the schedule. Inspect each attempted site's `access` and
 `transfers`. A locked membership and a refused course both lack a current
 manifest. A confirmed empty course completes with zero entries and
-`access: empty`. An unread feed or the disappearance of previously
-recorded sources stays partial, including on retry. The receipt covers
+`access: empty`, even if the listing contains empty folders. An unread feed
+or the disappearance of previously recorded sources stays partial and
+reports `access: open`, including on retry. The receipt covers
 the materials check. Replay a reopened course and confirm one transfer
 per edition.

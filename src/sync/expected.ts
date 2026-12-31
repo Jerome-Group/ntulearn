@@ -136,7 +136,7 @@ export async function readSite(
   const unread: Unread[] = [];
   if (unreadAnnouncements) unread.push("announcements");
   if (unavailable.conversations) unread.push("conversations");
-  return { files, unread, emptyListing: items.length === 0 && announcements.length === 0 };
+  return { files, unread, emptyListing: items.every(isFolder) && announcements.length === 0 };
 }
 
 export function withTopicLinks<T extends Extract<Expected, { id: string } | { itemId: string }>>(

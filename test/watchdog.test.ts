@@ -251,7 +251,9 @@ test("empty daily listings complete, but disappearing sources or unread feeds st
   assert.equal(unread.results[0].status, "partial");
   assert.deepEqual(unread.results[0].unread, ["announcements"]);
   trace.push([first.results[0].status, "unread feed", unread.results[0].status]);
-  const recovered = read("empty-course", 0);
+  const recovered = read("empty-folders", 0);
+  assert.equal(recovered.results[0].access, "empty");
+  assert.deepEqual(manifest().entries, []);
   trace.push([unread.results[0].status, "empty feed recovered", recovered.results[0].status]);
 
   const populated = read("first", 0);
@@ -261,11 +263,12 @@ test("empty daily listings complete, but disappearing sources or unread feeds st
   const contents = readFileSync(join(mirror(), pdf.relativePath));
   const gone = read("empty-course", 1);
   assert.equal(gone.results[0].status, "partial");
-  assert.equal(gone.results[0].access, "empty");
+  assert.equal(gone.results[0].access, "open");
   assert.equal(gone.results[0].counts.failures, 1);
   trace.push([populated.results[0].status, "sources disappear", gone.results[0].status]);
   const retry = read("empty-course", 1);
   assert.equal(retry.results[0].status, "partial");
+  assert.equal(retry.results[0].access, "open");
   assert.equal(receipt().lastSuccessfulAt, previous);
   assert.deepEqual(readFileSync(join(mirror(), pdf.relativePath)), contents);
   trace.push([gone.results[0].status, "empty retry", retry.results[0].status]);

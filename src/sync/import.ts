@@ -301,9 +301,10 @@ async function copy(
     manifestSha256: sha256(body),
     lastSuccessfulAt: status === "complete" ? finishedAt : running.lastSuccessfulAt,
   });
+  const emptyAccess = empty && !deferredVideos && (scope === "manual" || status === "complete");
   return {
     key: site.key,
-    access: needsLogin ? "login" : empty && !deferredVideos ? "empty" : "open",
+    access: needsLogin ? "login" : emptyAccess ? "empty" : "open",
     ...(deferredVideos && { deferredVideos }),
     status,
     counts,
