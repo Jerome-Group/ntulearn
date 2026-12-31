@@ -81,6 +81,7 @@ function reply(path: string) {
   const updated = changes && site === "one" && step !== "edition";
   if (path.endsWith("/" + site))
     return { id: site, displayId: site, displayName: "Example " + site };
+  if (step === "empty-course" || step === "empty-unread") return { results: [] };
   if (path.endsWith("/contents/ROOT/children"))
     return {
       results: [
@@ -249,7 +250,7 @@ mock.method(chromium, "launchPersistentContext", async (profile: string) => {
           path.endsWith("/courses/denied") ||
           step === "all-refused" ||
           (step === "refused" && path.endsWith("/courses/two")) ||
-          ((step === "unread" || step === "interrupt-unread") && path.endsWith("/announcements"));
+          ((step === "unread" || step === "interrupt-unread" || step === "empty-unread") && path.endsWith("/announcements"));
         if (movie && path.startsWith("/bbcswebdav/"))
           return {
             status: () => 200,
